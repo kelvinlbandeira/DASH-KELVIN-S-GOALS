@@ -1,0 +1,3301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Executive Regional Performance Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>
+/* ===== REPRESENTATIVIDADE FIX ===== */
+function parseTSV(text) {
+  const lines = text.trim().split('\n').filter(l => l.trim());
+  const headers = lines[0].split('\t').map(h => h.trim().replace(/\r/g,''));
+  const rows = [];
+  for (let i = 1; i < lines.length; i++) {
+    const vals = lines[i].split('\t').map(v => v.trim().replace(/\r/g,''));
+    const obj = {};
+    headers.forEach((h, idx) => { obj[h] = vals[idx] || ''; });
+    rows.push(obj);
+  }
+  return { headers, rows };
+}
+
+function p(str) {
+  // Parse percentage: "97,73%" → 97.73
+  if (!str || str === '#DIV/0!' || str === '#VALUE!' || str === '') return 0;
+  return parseFloat(str.replace('%','').replace(',','.')) || 0;
+}
+function n(str) {
+  // Parse number: "1.234" → 1234 OR "1,5" → 1.5
+  if (!str || str === '' || str === '#DIV/0!') return 0;
+  const s = str.trim();
+  // If has both dot and comma, Brazilian format: 1.234,56
+  if (s.includes('.') && s.includes(',')) {
+    return parseFloat(s.replace(/\./g,'').replace(',','.')) || 0;
+  }
+  // Only comma → decimal separator: 1,5 → 1.5
+  if (s.includes(',') && !s.includes('.')) {
+    return parseFloat(s.replace(',','.')) || 0;
+  }
+  return parseFloat(s) || 0;
+}
+
+// ═══════════════════════════════════════════════
+//  PROCESS DATA
+// ═══════════════════════════════════════════════
+function processData(rawText) {
+  const text = rawText || document.getElementById('pasteArea').value;
+  if (!text || text.trim().length < 10) {
+    showErr('Please paste your data first.');
+    return;
+  }
+
+  try {
+    const { rows } = parseTSV(text);
+    DB = {}; DNS = [];
+
+    rows.forEach(r => {
+      const dn = (r['DN'] || '').trim();
+      if (!dn) return;
+
+      const d = {
+        dn,
+        varejo:    n(r['QTD CONTRATO VAREJO']),
+        cetipV:    n(r['CETIP VAREJO']),
+        shareV:    p(r['SHARE VAREJO YTD']),
+        reprV:     p(r['REPRESENTATIVIDADE CONTRATOS VAREJO']),
+        reprCetipV:p(r['REPRESENTATIVIDADE CETIP VAREJO']),
+        fleet:     n(r['QTD CONTRATO FLEET']),
+        cetipF:    n(r['CETIP FLEET']),
+        shareF:    p(r['SHARE YTD FLEET']),
+        reprF:     p(r['REPRESENTATIVIDADE CONTRATOS FLEET']),
+        reprCetipF:p(r['REPRESENTATIVIDADE CETIP FLEET']),
+        semi1:     n(r['QTD CONTRATO SEMI 1']),
+        cetipS1:   n(r['CETIP SEMI 1']),
+        shareS1:   p(r['SHARE SEMI 1 YTD']),
+        reprS1:    p(r['REPRESENTATIVIDADE CONTRATOS SEMI 1']),
+        reprCetipS1:p(r['REPRESENTATIVIDADE CETIP SEMI 1']),
+        reprS1tot: p(r['REPRESENTATIVIDADE CONTRATOS SEMI 1 / TOTAL']),
+        reprCetipS1tot:p(r['REPRESENTATIVIDADE CETIP SEMI 1 / TOTAL']),
+        semi2:     n(r['QTD CONTRATO SEMI 2']),
+        cetipS2:   n(r['CETIP SEMI 2']),
+        shareS2:   p(r['SHARE YTD SEMI 2']),
+        reprS2:    p(r['REPRESENTATIVIDADE CONTRATOS SEMI 2']),
+        reprCetipS2:p(r['REPRESENTATIVIDADE CETIP SEMI 2']),
+        reprS2tot: p(r['REPRESENTATIVIDADE CONTRATOS SEMI 2 / TOTAL']),
+        reprCetipS2tot:p(r['REPRESENTATIVIDADE CETIP SEMI 2 / TOTAL']),
+        semi3:     n(r['QTD CONTRATO SEMI 3']),
+        cetipS3:   n(r['CETIP SEMI 3']),
+        shareS3:   p(r['SHARE YTD SEMI 3']),
+        reprS3:    p(r['REPRESENTATIVIDADE CONTRATOS SEMI 3']),
+        reprCetipS3:p(r['REPRESENTATIVIDADE CETIP SEMI 3']),
+        reprS3tot: p(r['REPRESENTATIVIDADE CONTRATOS SEMI 3 / TOTAL']),
+        reprCetipS3tot:p(r['REPRESENTATIVIDADE CETIP SEMI 3 / TOTAL']),
+        usado:     n(r['QUANTIDADE CONTRATOS USADOS TOTAL']),
+        cetipU:    n(r['QUANTIDADE CETIP USADOS TOTAL']),
+        shareU:    p(r['SHARE YTD USADOS TOTAL']),
+        reprU:     p(r['REPRESENTATIVIDADE CONTRATOS USADOS TOTAL']),
+        reprCetipU:p(r['REPRESENTATIVIDADE CETIP USADOS TOTAL']),
+        fuga1:     n(r['FUGAS SEMI 1']),
+        fuga1m:    n(r['FUGAS SEMI 1 MÉDIA MÊS']),
+        gap1:      p(r['GAP % FUGAS SEMI 1']),
+        fuga2:     n(r['FUGAS SEMI 2']),
+        fuga2m:    n(r['FUGAS SEMI 2 MÉDIA MÊS']),
+        gap2:      p(r['GAP % FUGAS SEMI 2']),
+        fuga3:     n(r['FUGAS SEMI 3']),
+        fuga3m:    n(r['FUGAS SEMI 3 MÉDIA MÊS']),
+        gap3:      p(r['GAP % FUGAS SEMI 3']),
+        ratioUsado:p(r['RATIO USADO POR DN']),
+        ratioIsr:  p(r['RATIO USADOS PERÍODO ISR']),
+        total:     n(r['TOTAL DE CONTRATOS']),
+        totalCetip:n(r['TOTAL DE CETIP']),
+        mktShare:  p(r['MKT SHARE TOTAL']),
+        isr:       n(r['ISR']),
+        isrUsado:  n(r['TOTAL DE CONTRATOS USADOS raio x']),
+        isrOkm:    n(r['TOTAL CONTRATOS 0KM raio x']),
+      };
+
+      if (dn === 'TOTAL') { DB['TOTAL'] = d; }
+      else { DNS.push(dn); DB[dn] = d; }
+    });
+
+    if (DNS.length === 0) { showErr('No dealership rows found. Check your data format.'); return; }
+
+    hideErr();
+    buildFilterButtons();
+    selectedDNs = [];
+    document.getElementById('btn-all').classList.add('active');
+    document.querySelectorAll('#dnButtons .dn-btn').forEach(b => b.classList.remove('active'));
+
+    const now = new Date().toLocaleTimeString();
+    document.getElementById('syncDot').style.background = 'var(--green)';
+    document.getElementById('syncText').textContent = `Last updated: ${now}`;
+    document.getElementById('syncCount').textContent = `${DNS.length} dealerships · ${Object.keys(DB['TOTAL']||{}).length} metrics`;
+
+    // Close panel
+    document.getElementById('updatePanel').classList.remove('open');
+    document.getElementById('pasteArea').value = '';
+
+    refresh();
+  } catch(e) {
+    showErr('Parse error: ' + e.message);
+    console.error(e);
+  }
+}
+function showErr(msg) {
+  const el = document.getElementById('updateErr');
+  el.textContent = msg; el.style.display = 'block';
+}
+function hideErr() {
+  document.getElementById('updateErr').style.display = 'none';
+}
+function toggleUpdatePanel() {
+  document.getElementById('updatePanel').classList.toggle('open');
+}
+
+// ═══════════════════════════════════════════════
+//  FILTER
+// ═══════════════════════════════════════════════
+function buildFilterButtons() {
+  const c = document.getElementById('dnButtons');
+  c.innerHTML = '';
+  DNS.forEach(dn => {
+    const b = document.createElement('button');
+    b.className = 'dn-btn';
+    b.textContent = dn;
+    b.onclick = () => toggleDN(dn, b);
+    c.appendChild(b);
+  });
+}
+function toggleAll() {
+  selectedDNs = [];
+  document.querySelectorAll('.dn-btn:not(.all)').forEach(b => b.classList.remove('active'));
+  document.getElementById('btn-all').classList.add('active');
+  refresh();
+}
+function toggleDN(dn, btn) {
+  document.getElementById('btn-all').classList.remove('active');
+  const idx = selectedDNs.indexOf(dn);
+  if (idx === -1) { selectedDNs.push(dn); btn.classList.add('active'); }
+  else { selectedDNs.splice(idx,1); btn.classList.remove('active'); }
+  if (!selectedDNs.length) document.getElementById('btn-all').classList.add('active');
+  refresh();
+}
+function vis() { return selectedDNs.length ? selectedDNs : DNS; }
+
+// ═══════════════════════════════════════════════
+//  HELPERS
+// ═══════════════════════════════════════════════
+function setMeta(id, val, goal) {
+  const el = document.getElementById(id); if (!el) return;
+  const ok = val >= goal;
+  el.innerHTML = `<div class="kpi-meta ${ok?'ok':'miss'}">${ok?'✅':'⚠️'} Target ${goal}% — ${ok?'Achieved':'Below'}</div>`;
+}
+function bdg(v, goal) {
+  const ok = v >= goal;
+  return `<span class="badge ${ok?'badge-green':'badge-amber'}">${v.toFixed(2)}% ${ok?'✅':'⚠️'}</span>`;
+}
+function aggSum(k) { return vis().reduce((s,d)=>s+(DB[d]?.[k]||0),0); }
+function aggAvg(k) { const l=vis(); return l.reduce((s,d)=>s+(DB[d]?.[k]||0),0)/(l.length||1); }
+function get(k)    { return vis().map(d=>DB[d]?.[k]||0); }
+function barBg(c)  { return vis().map(()=>c+'cc'); }
+function ptC(c)    { return vis().map(()=>c); }
+function goalDS(label, val, n, yID) {
+  const d = { label, data:Array(n).fill(val), type:'line', borderColor:C.red,
+    borderWidth:1.5, borderDash:[5,4], pointRadius:0, fill:false, tension:0, order:0 };
+  if (yID) d.yAxisID = yID; return d;
+}
+function mkChart(id, cfg) {
+  if (charts[id]) charts[id].destroy();
+  const ctx = document.getElementById(id);
+  if (ctx) charts[id] = new Chart(ctx, cfg);
+}
+
+Chart.defaults.color = '#606060';
+Chart.defaults.borderColor = '#2a2a2a';
+Chart.defaults.font.family = 'Inter';
+Chart.defaults.font.size = 11;
+
+// ═══════════════════════════════════════════════
+//  REFRESH
+// ═══════════════════════════════════════════════
+function refresh() {
+  if (!DNS.length) return;
+  const vDNs = vis(), n = vDNs.length;
+  const T = DB['TOTAL'] || {};
+
+  // KPIs — use TOTAL when all selected, else aggregate
+  const isAll = !selectedDNs.length;
+  const kv = isAll ? T.varejo : aggSum('varejo');
+  const kf = isAll ? T.fleet  : aggSum('fleet');
+  const ku = isAll ? T.usado  : aggSum('usado');
+  const kt = isAll ? T.total  : aggSum('total');
+  const kcv = isAll ? T.cetipV : aggSum('cetipV');
+  const kcf = isAll ? T.cetipF : aggSum('cetipF');
+  const kcu = isAll ? T.cetipU : aggSum('cetipU');
+  const kct = isAll ? T.totalCetip : aggSum('totalCetip');
+  const sv = isAll ? T.shareV : aggAvg('shareV');
+  const su = isAll ? T.shareU : aggAvg('shareU');
+  const sf = isAll ? T.shareF : aggAvg('shareF');
+  const f1 = isAll ? T.shareS1 : aggAvg('shareS1');
+  const f2 = isAll ? T.shareS2 : aggAvg('shareS2');
+  const f3 = isAll ? T.shareS3 : aggAvg('shareS3');
+  const isr = isAll ? T.isr : aggAvg('isr');
+  const ratio = isAll ? T.ratioIsr : aggAvg('ratioIsr');
+  const okm = isAll ? T.isrOkm : aggSum('isrOkm');
+  const iu  = isAll ? T.isrUsado : aggSum('isrUsado');
+  const fg1 = isAll ? T.fuga1 : aggSum('fuga1');
+  const fg2 = isAll ? T.fuga2 : aggSum('fuga2');
+  const fg3 = isAll ? T.fuga3 : aggSum('fuga3');
+  const m1  = isAll ? T.fuga1m : aggSum('fuga1m');
+  const m2  = isAll ? T.fuga2m : aggSum('fuga2m');
+  const m3  = isAll ? T.fuga3m : aggSum('fuga3m');
+
+  // Set KPIs
+  const s = (id,v) => { const e=document.getElementById(id); if(e) e.textContent=v; };
+  s('k-varejo',kv); s('k-fleet',kf); s('k-usado',ku); s('k-total',kt);
+  s('k-cv',kcv); s('k-cf',kcf); s('k-cu',kcu); s('k-ct',kct);
+  s('k-sv',sv.toFixed(2)+'%'); s('k-su',su.toFixed(2)+'%'); s('k-sf',sf.toFixed(2)+'%');
+  setMeta('m-sv',sv,GOALS.retail); setMeta('m-su',su,GOALS.used); setMeta('m-sf',sf,GOALS.fleet);
+  s('k-f1',f1.toFixed(2)+'%'); s('k-f2',f2.toFixed(2)+'%'); s('k-f3',f3.toFixed(2)+'%'); s('k-ft',su.toFixed(2)+'%');
+  setMeta('m-f1',f1,GOALS.tier); setMeta('m-f2',f2,GOALS.tier); setMeta('m-f3',f3,GOALS.tier); setMeta('m-ft',su,GOALS.tier);
+  s('k-okm',okm); s('k-iu',iu); s('k-ratio',ratio.toFixed(2)+'%'); s('k-isr',isr.toFixed(2)+'%');
+  setMeta('m-isr',isr,GOALS.isr);
+  s('k-fuga1',fg1); s('k-fuga2',fg2); s('k-fuga3',fg3);
+  s('k-m1',m1.toFixed(2)); s('k-m2',m2.toFixed(2)); s('k-m3',m3.toFixed(2));
+  s('k-rv',aggAvg('reprV').toFixed(2)+'%'); s('k-rf',aggAvg('reprF').toFixed(2)+'%'); s('k-ru',aggAvg('reprU').toFixed(2)+'%');
+
+  buildCharts(vDNs, n);
+  buildTables(vDNs);
+}
+function buildCharts(vDNs, n) {
+  const bds = (k,lbl,col) => ({ label:lbl, data:get(k), backgroundColor:barBg(col), borderRadius:3, order:1 });
+
+  // ── VOL CHART with sort & total
+  const volMeta = [0,1,2].map(i => charts['ch-vol']?.getDatasetMeta(i));
+  const volSofKeys = ['varejo','fleet','usado'];
+  const firstVisVol = volSofKeys.find((_,i) => !volMeta[i]?.hidden) || 'varejo';
+  let volLabels = [...vDNs];
+  if (showVolTotal && DB['TOTAL']) volLabels.push('TOTAL');
+  if (volSort === 'alpha') volLabels.sort((a,b) => a.localeCompare(b));
+  else if (volSort === 'desc') volLabels.sort((a,b) => (DB[b]?.[firstVisVol]||0)-(DB[a]?.[firstVisVol]||0));
+  else if (volSort === 'asc')  volLabels.sort((a,b) => (DB[a]?.[firstVisVol]||0)-(DB[b]?.[firstVisVol]||0));
+  const vget = k => volLabels.map(d => DB[d]?.[k]||0);
+  mkChart('ch-vol', { type:'bar', data:{ labels:volLabels, datasets:[
+    { label:'Retail', data:vget('varejo'), backgroundColor:C.blue+'cc',  borderRadius:3, order:1 },
+    { label:'Fleet',  data:vget('fleet'),  backgroundColor:C.amber+'cc', borderRadius:3, order:1 },
+    { label:'Used',   data:vget('usado'),  backgroundColor:C.green+'cc', borderRadius:3, order:1 },
+  ]}, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{position:'top'}},
+    scales:{ x:{stacked:true,ticks:{maxRotation:30,font:{size:10}}}, y:{stacked:true} } }
+  });
+  document.querySelectorAll('.cv-lbl').forEach(l => { l.classList.add('active'); l.querySelector('.chk-box').classList.add('active'); });
+
+  // ── MIX % CHART with sort & total
+  const pctMeta = [0,1,2].map(i => charts['ch-vol-pct']?.getDatasetMeta(i));
+  const pctSofKeys = ['varejo','fleet','usado'];
+  const firstVisPct = pctSofKeys.find((_,i) => !pctMeta[i]?.hidden) || 'varejo';
+  let pctLabels = [...vDNs];
+  if (showPctTotal && DB['TOTAL']) pctLabels.push('TOTAL');
+  if (pctSort === 'alpha') pctLabels.sort((a,b) => a.localeCompare(b));
+  else if (pctSort === 'desc') pctLabels.sort((a,b) => (DB[b]?.[firstVisPct]||0)-(DB[a]?.[firstVisPct]||0));
+  else if (pctSort === 'asc')  pctLabels.sort((a,b) => (DB[a]?.[firstVisPct]||0)-(DB[b]?.[firstVisPct]||0));
+  const mixPct = (key, labels) => labels.map(d => {
+    const tot = (DB[d]?.varejo||0)+(DB[d]?.fleet||0)+(DB[d]?.usado||0);
+    return tot > 0 ? +((DB[d]?.[key]||0)/tot*100).toFixed(2) : 0;
+  });
+  mkChart('ch-vol-pct', { type:'bar', data:{ labels:pctLabels, datasets:[
+    { label:'Retail %', data:mixPct('varejo',pctLabels), backgroundColor:C.blue+'cc',  borderRadius:3, order:1 },
+    { label:'Fleet %',  data:mixPct('fleet', pctLabels), backgroundColor:C.amber+'cc', borderRadius:3, order:1 },
+    { label:'Used %',   data:mixPct('usado', pctLabels), backgroundColor:C.green+'cc', borderRadius:3, order:1 },
+  ]}, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{position:'top'}},
+    scales:{ x:{stacked:true,ticks:{maxRotation:30,font:{size:10}}}, y:{stacked:true,max:100,ticks:{callback:v=>v+'%'}} } }
+  });
+  document.querySelectorAll('.cp-lbl').forEach(l => { l.classList.add('active'); l.querySelector('.chk-box').classList.add('active'); });
+
+  mkChart('ch-cetip', { type:'bar', data:{ labels:vDNs, datasets:[
+    bds('total','Contracts',C.blue), bds('totalCetip','CETIP',C.green),
+  ]}, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{position:'top'}},
+    scales:{ x:{ticks:{maxRotation:30,font:{size:10}}}, y:{} } }
+  });
+
+  // Build sorted label list for share chart
+  let shareLabels = [...vDNs];
+  if (showShareTotal && DB['TOTAL']) shareLabels.push('TOTAL');
+
+  // Get the first visible SoF key for sort
+  const sofKeys = ['shareV','shareF','shareU'];
+  const sofMeta = [0,1,2].map(i => charts['ch-share']?.getDatasetMeta(i));
+  const firstVisibleSof = sofKeys.find((_,i) => !sofMeta[i]?.hidden) || 'shareV';
+
+  if (shareSort === 'alpha') {
+    shareLabels.sort((a,b) => a.localeCompare(b));
+  } else if (shareSort === 'desc') {
+    shareLabels.sort((a,b) => (DB[b]?.[firstVisibleSof]||0) - (DB[a]?.[firstVisibleSof]||0));
+  } else if (shareSort === 'asc') {
+    shareLabels.sort((a,b) => (DB[a]?.[firstVisibleSof]||0) - (DB[b]?.[firstVisibleSof]||0));
+  }
+
+  const sn = shareLabels.length;
+  const sget = k => shareLabels.map(d => DB[d]?.[k] || 0);
+  const totalBarColor = d => d === 'TOTAL' ? C.purple+'cc' : C.blue+'cc';
+  const totalABarColor = d => d === 'TOTAL' ? C.purple+'cc' : C.amber+'cc';
+  const totalGBarColor = d => d === 'TOTAL' ? C.purple+'cc' : C.green+'cc';
+
+  // Custom plugin: show value inside bar only for share chart
+  const shareLabelPlugin = {
+    id: 'shareBarlabels',
+    afterDatasetsDraw(chart) {
+      if (chart.canvas.id !== 'ch-share') return;
+      const ctx = chart.ctx;
+      chart.data.datasets.forEach((ds, i) => {
+        if (ds.type === 'line') return;
+        const meta = chart.getDatasetMeta(i);
+        if (meta.hidden) return;
+        meta.data.forEach(bar => {
+          const val = bar.$context.parsed.y;
+          if (!val || val <= 0) return;
+          const { x, y, width, height } = bar.getProps(['x','y','width','height'], true);
+          if (height < 14) return;
+          ctx.save();
+          ctx.fillStyle = 'rgba(255,255,255,0.92)';
+          ctx.font = '600 10px Inter, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(val.toFixed(1) + '%', x, y + height / 2);
+          ctx.restore();
+        });
+      });
+    }
+  };
+
+  mkChart('ch-share', { type:'bar', data:{ labels:shareLabels, datasets:[
+    { label:'Retail Share', data:sget('shareV'), backgroundColor:shareLabels.map(d=>d==='TOTAL'?C.purple+'cc':C.blue+'cc'), borderRadius:3, order:1 },
+    { label:'Fleet Share',  data:sget('shareF'), backgroundColor:shareLabels.map(d=>d==='TOTAL'?C.purple+'aa':C.amber+'cc'), borderRadius:3, order:1 },
+    { label:'Used Share',   data:sget('shareU'), backgroundColor:shareLabels.map(d=>d==='TOTAL'?C.purple+'88':C.green+'cc'), borderRadius:3, order:1 },
+    goalDS('Target Retail 92%',GOALS.retail,sn), goalDS('Target Fleet 70%',GOALS.fleet,sn), goalDS('Target Used 85%',GOALS.used,sn),
+  ]}, options:{ responsive:true, maintainAspectRatio:false,
+    plugins:{
+      legend:{
+        position:'top',
+        labels:{
+          filter: (legendItem) => {
+            const meta = charts['ch-share']?.getDatasetMeta(legendItem.datasetIndex);
+            return !meta?.hidden;
+          }
+        }
+      }
+    },
+    scales:{ x:{ticks:{maxRotation:30,font:{size:10}}}, y:{ticks:{callback:v=>v+'%'}} }
+  }, plugins:[shareLabelPlugin] });
+  resetShareFilterUI();
+
+  // ── TIER SHARE CHART
+  const tssMeta = [0,1,2].map(i => charts['ch-tier-share']?.getDatasetMeta(i));
+  const tssKeys = ['shareS1','shareS2','shareS3'];
+  const firstVisTss = tssKeys.find((_,i) => !tssMeta[i]?.hidden) || 'shareS1';
+  let tssLabels = [...vDNs];
+  if (showTierShareTotal && DB['TOTAL']) tssLabels.push('TOTAL');
+  if (tierShareSort === 'alpha') tssLabels.sort((a,b) => a.localeCompare(b));
+  else if (tierShareSort === 'desc') tssLabels.sort((a,b) => (DB[b]?.[firstVisTss]||0)-(DB[a]?.[firstVisTss]||0));
+  else if (tierShareSort === 'asc')  tssLabels.sort((a,b) => (DB[a]?.[firstVisTss]||0)-(DB[b]?.[firstVisTss]||0));
+  const tssget = k => tssLabels.map(d => DB[d]?.[k]||0);
+
+  // value-inside-bar plugin for tier share
+  const tierShareLabelPlugin = {
+    id: 'tierShareLabels',
+    afterDatasetsDraw(chart) {
+      if (chart.canvas.id !== 'ch-tier-share') return;
+      const ctx = chart.ctx;
+      chart.data.datasets.forEach((ds, i) => {
+        if (ds.type === 'line') return;
+        const meta = chart.getDatasetMeta(i);
+        if (meta.hidden) return;
+        meta.data.forEach(bar => {
+          const val = bar.$context.parsed.y;
+          if (!val || val <= 0) return;
+          const { x, y, width, height } = bar.getProps(['x','y','width','height'], true);
+          if (height < 14) return;
+          ctx.save();
+          ctx.fillStyle = 'rgba(255,255,255,0.92)';
+          ctx.font = '600 10px Inter, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(val.toFixed(1)+'%', x, y + height/2);
+          ctx.restore();
+        });
+      });
+    }
+  };
+
+  mkChart('ch-tier-share', { type:'bar', data:{ labels:tssLabels, datasets:[
+    { label:'Tier 1', data:tssget('shareS1'), backgroundColor:C.blue+'cc',  borderRadius:3, order:1 },
+    { label:'Tier 2', data:tssget('shareS2'), backgroundColor:C.amber+'cc', borderRadius:3, order:1 },
+    { label:'Tier 3', data:tssget('shareS3'), backgroundColor:C.green+'cc', borderRadius:3, order:1 },
+    goalDS('Target 85%', GOALS.tier, tssLabels.length),
+  ]}, options:{ responsive:true, maintainAspectRatio:false,
+    plugins:{
+      legend:{
+        position:'top',
+        labels:{ filter: (li) => !charts['ch-tier-share']?.getDatasetMeta(li.datasetIndex)?.hidden }
+      }
+    },
+    scales:{ x:{ticks:{maxRotation:30,font:{size:10}}}, y:{ticks:{callback:v=>v+'%'}} }
+  }, plugins:[tierShareLabelPlugin] });
+  document.querySelectorAll('.tss-lbl').forEach(l => { l.classList.add('active'); l.querySelector('.chk-box').classList.add('active'); });
+
+  // ── TIER VOL CHART
+  const tsvMeta = [0,1,2].map(i => charts['ch-tier-vol']?.getDatasetMeta(i));
+  const tsvKeys = ['semi1','semi2','semi3'];
+  const firstVisTsv = tsvKeys.find((_,i) => !tsvMeta[i]?.hidden) || 'semi1';
+  let tsvLabels = [...vDNs];
+  if (showTierVolTotal && DB['TOTAL']) tsvLabels.push('TOTAL');
+  if (tierVolSort === 'alpha') tsvLabels.sort((a,b) => a.localeCompare(b));
+  else if (tierVolSort === 'desc') tsvLabels.sort((a,b) => (DB[b]?.[firstVisTsv]||0)-(DB[a]?.[firstVisTsv]||0));
+  else if (tierVolSort === 'asc')  tsvLabels.sort((a,b) => (DB[a]?.[firstVisTsv]||0)-(DB[b]?.[firstVisTsv]||0));
+  const tsvget = k => tsvLabels.map(d => DB[d]?.[k]||0);
+
+  mkChart('ch-tier-vol', { type:'bar', data:{ labels:tsvLabels, datasets:[
+    { label:'Tier 1', data:tsvget('semi1'), backgroundColor:C.blue+'cc',  borderRadius:3, order:1 },
+    { label:'Tier 2', data:tsvget('semi2'), backgroundColor:C.amber+'cc', borderRadius:3, order:1 },
+    { label:'Tier 3', data:tsvget('semi3'), backgroundColor:C.green+'cc', borderRadius:3, order:1 },
+  ]}, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{position:'top'}},
+    scales:{ x:{stacked:false, ticks:{maxRotation:30,font:{size:10}}}, y:{} },
+    animation:{
+      onComplete() {
+        const chart = this;
+        const ctx = chart.ctx;
+        chart.data.datasets.forEach((ds, i) => {
+          const meta = chart.getDatasetMeta(i);
+          if (meta.hidden) return;
+          meta.data.forEach(bar => {
+            const val = bar.$context?.parsed?.y;
+            if (!val || val <= 0) return;
+            const { x, y, width, height } = bar.getProps(['x','y','width','height'], true);
+            if (height < 14) return;
+            ctx.save();
+            ctx.fillStyle = 'rgba(255,255,255,0.92)';
+            ctx.font = '600 10px Inter, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(val, x, y + height / 2);
+            ctx.restore();
+          });
+        });
+      }
+    }
+  }});
+  document.querySelectorAll('.tsv-lbl').forEach(l => { l.classList.add('active'); l.querySelector('.chk-box').classList.add('active'); });
+
+  mkChart('ch-isr', { type:'bar', data:{ labels:vDNs, datasets:[
+    bds('isr','ISR %',C.blue), goalDS('Target 125%',GOALS.isr,n),
+  ]}, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{position:'top'}},
+    scales:{ x:{ticks:{maxRotation:30,font:{size:10}}}, y:{ticks:{callback:v=>v+'%'}} } }
+  });
+
+  mkChart('ch-isr-line', { type:'line', data:{ labels:vDNs, datasets:[
+    { label:'Used Ratio ISR', data:get('ratioIsr'), borderColor:C.green, backgroundColor:C.green+'18', tension:0.4, pointRadius:4, pointBackgroundColor:ptC(C.green), order:1 },
+    { label:'ISR %', data:get('isr'), borderColor:C.blue, backgroundColor:C.blue+'18', tension:0.4, pointRadius:4, pointBackgroundColor:ptC(C.blue), yAxisID:'y2', order:1 },
+    goalDS('Target Ratio 85%',GOALS.used,n), goalDS('Target ISR 125%',GOALS.isr,n,'y2'),
+  ]}, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{position:'top'}},
+    scales:{ x:{ticks:{maxRotation:30,font:{size:10}}}, y:{ticks:{callback:v=>v+'%'},position:'left'}, y2:{ticks:{callback:v=>v+'%'},position:'right',grid:{display:false}} }
+  }});
+
+  mkChart('ch-leakage', { type:'bar', data:{ labels:vDNs, datasets:[
+    bds('fuga1','Leakage T1',C.red),
+    { label:'Leakage T2', data:get('fuga2'), backgroundColor:barBg(C.amber), borderRadius:3, order:1 },
+    { label:'Leakage T3', data:get('fuga3'), backgroundColor:barBg(C.purple), borderRadius:3, order:1 },
+  ]}, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{position:'top'}},
+    scales:{ x:{ticks:{maxRotation:30,font:{size:10}}}, y:{} } }
+  });
+
+  mkChart('ch-gap', { type:'bar', data:{ labels:vDNs, datasets:[
+    bds('gap1','GAP% T1',C.red),
+    { label:'GAP% T2', data:get('gap2'), backgroundColor:barBg(C.amber), borderRadius:3, order:1 },
+    { label:'GAP% T3', data:get('gap3'), backgroundColor:barBg(C.purple), borderRadius:3, order:1 },
+  ]}, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{position:'top'}},
+    scales:{ x:{ticks:{maxRotation:30,font:{size:10}}}, y:{ticks:{callback:v=>v+'%'}} } }
+  });
+
+  mkChart('ch-market', { type:'bar', data:{ labels:vDNs, datasets:[
+    bds('reprV','Retail Mkt%',C.blue), bds('reprF','Fleet Mkt%',C.amber), bds('reprU','Used Mkt%',C.green),
+  ]}, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{position:'top'}},
+    scales:{ x:{ticks:{maxRotation:30,font:{size:10}}}, y:{ticks:{callback:v=>v+'%'}} } }
+  });
+
+  mkChart('ch-repr-v', { type:'bar', data:{ labels:vDNs, datasets:[
+    bds('reprV','Contract Repr%',C.blue), { label:'CETIP Repr%', data:get('reprCetipV'), backgroundColor:barBg(C.green), borderRadius:3, order:1 },
+  ]}, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{position:'top'}},
+    scales:{ x:{ticks:{maxRotation:30,font:{size:10}}}, y:{ticks:{callback:v=>v+'%'}} } }
+  });
+
+  mkChart('ch-repr-u', { type:'bar', data:{ labels:vDNs, datasets:[
+    bds('reprU','Contract Repr%',C.green), { label:'CETIP Repr%', data:get('reprCetipU'), backgroundColor:barBg(C.blue), borderRadius:3, order:1 },
+  ]}, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{position:'top'}},
+    scales:{ x:{ticks:{maxRotation:30,font:{size:10}}}, y:{ticks:{callback:v=>v+'%'}} } }
+  });
+
+  // ── REPR CHART 1: Segmento (Varejo/Fleet/Used Contratos vs CETIP)
+  const rsKeys = [['reprV','reprCetipV','Retail'],['reprF','reprCetipF','Fleet'],['reprU','reprCetipU','Used']];
+  const rsColors = [C.blue, C.amber, C.green];
+  const rsMeta = [0,1,2,3,4,5].map(i => charts['ch-repr-seg']?.getDatasetMeta(i));
+  const firstVisRs = ['reprV','reprF','reprU'].find((_,i) => !rsMeta[i*2]?.hidden) || 'reprV';
+  let rsLabels = [...vDNs];
+  if (showReprSegTotal && DB['TOTAL']) rsLabels.push('TOTAL');
+  if (reprSegSort==='alpha') rsLabels.sort((a,b)=>a.localeCompare(b));
+  else if (reprSegSort==='desc') rsLabels.sort((a,b)=>(DB[b]?.[firstVisRs]||0)-(DB[a]?.[firstVisRs]||0));
+  else if (reprSegSort==='asc')  rsLabels.sort((a,b)=>(DB[a]?.[firstVisRs]||0)-(DB[b]?.[firstVisRs]||0));
+  const rsget = k => rsLabels.map(d => DB[d]?.[k]||0);
+  const rsBg = col => rsLabels.map(d => d==='TOTAL'?C.purple+'cc':col+'cc');
+  const rsBgLight = col => rsLabels.map(d => d==='TOTAL'?C.purple+'66':col+'55');
+  mkChart('ch-repr-seg', { type:'bar', data:{ labels:rsLabels, datasets:[
+    { label:'Retail Contracts%',  data:rsget('reprV'),      backgroundColor:rsBg(C.blue),        borderRadius:3, order:1 },
+    { label:'Retail CETIP%',      data:rsget('reprCetipV'), backgroundColor:rsBgLight(C.blue),   borderRadius:3, order:1 },
+    { label:'Fleet Contracts%',   data:rsget('reprF'),      backgroundColor:rsBg(C.amber),       borderRadius:3, order:1 },
+    { label:'Fleet CETIP%',       data:rsget('reprCetipF'), backgroundColor:rsBgLight(C.amber),  borderRadius:3, order:1 },
+    { label:'Used Contracts%',    data:rsget('reprU'),      backgroundColor:rsBg(C.green),       borderRadius:3, order:1 },
+    { label:'Used CETIP%',        data:rsget('reprCetipU'), backgroundColor:rsBgLight(C.green),  borderRadius:3, order:1 },
+  ]}, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{position:'top'}},
+    scales:{ x:{ticks:{maxRotation:30,font:{size:10}}}, y:{ticks:{callback:v=>v+'%'}} } }
+  });
+  document.querySelectorAll('.rs-lbl').forEach(l=>{ l.classList.add('active'); l.querySelector('.chk-box').classList.add('active'); });
+
+  // ── REPR CHART 2: Semi / Total
+  const rtMeta = [0,1,2,3,4,5].map(i => charts['ch-repr-tot']?.getDatasetMeta(i));
+  const firstVisRt = ['reprS1tot','reprS2tot','reprS3tot'].find((_,i) => !rtMeta[i*2]?.hidden) || 'reprS1tot';
+  let rtLabels = [...vDNs];
+  if (showReprTotTotal && DB['TOTAL']) rtLabels.push('TOTAL');
+  if (reprTotSort==='alpha') rtLabels.sort((a,b)=>a.localeCompare(b));
+  else if (reprTotSort==='desc') rtLabels.sort((a,b)=>(DB[b]?.[firstVisRt]||0)-(DB[a]?.[firstVisRt]||0));
+  else if (reprTotSort==='asc')  rtLabels.sort((a,b)=>(DB[a]?.[firstVisRt]||0)-(DB[b]?.[firstVisRt]||0));
+  const rtget = k => rtLabels.map(d => DB[d]?.[k]||0);
+  const rtBg  = col => rtLabels.map(d => d==='TOTAL'?C.purple+'cc':col+'cc');
+  const rtBgL = col => rtLabels.map(d => d==='TOTAL'?C.purple+'66':col+'55');
+  mkChart('ch-repr-tot', { type:'bar', data:{ labels:rtLabels, datasets:[
+    { label:'Semi 1 / Total Contracts%', data:rtget('reprS1tot'),      backgroundColor:rtBg(C.blue),        borderRadius:3, order:1 },
+    { label:'Semi 1 / Total CETIP%',     data:rtget('reprCetipS1tot'), backgroundColor:rtBgL(C.blue),       borderRadius:3, order:1 },
+    { label:'Semi 2 / Total Contracts%', data:rtget('reprS2tot'),      backgroundColor:rtBg(C.amber),       borderRadius:3, order:1 },
+    { label:'Semi 2 / Total CETIP%',     data:rtget('reprCetipS2tot'), backgroundColor:rtBgL(C.amber),      borderRadius:3, order:1 },
+    { label:'Semi 3 / Total Contracts%', data:rtget('reprS3tot'),      backgroundColor:rtBg(C.green),       borderRadius:3, order:1 },
+    { label:'Semi 3 / Total CETIP%',     data:rtget('reprCetipS3tot'), backgroundColor:rtBgL(C.green),      borderRadius:3, order:1 },
+  ]}, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{position:'top'}},
+    scales:{ x:{ticks:{maxRotation:30,font:{size:10}}}, y:{ticks:{callback:v=>v+'%'}} } }
+  });
+  document.querySelectorAll('.rt-lbl').forEach(l=>{ l.classList.add('active'); l.querySelector('.chk-box').classList.add('active'); });
+
+  // ── REPR CHART 3: Contratos Semi X
+  const rcMeta = [0,1,2,3,4,5].map(i => charts['ch-repr-con']?.getDatasetMeta(i));
+  const firstVisRc = ['reprS1','reprS2','reprS3'].find((_,i) => !rcMeta[i*2]?.hidden) || 'reprS1';
+  let rcLabels = [...vDNs];
+  if (showReprConTotal && DB['TOTAL']) rcLabels.push('TOTAL');
+  if (reprConSort==='alpha') rcLabels.sort((a,b)=>a.localeCompare(b));
+  else if (reprConSort==='desc') rcLabels.sort((a,b)=>(DB[b]?.[firstVisRc]||0)-(DB[a]?.[firstVisRc]||0));
+  else if (reprConSort==='asc')  rcLabels.sort((a,b)=>(DB[a]?.[firstVisRc]||0)-(DB[b]?.[firstVisRc]||0));
+  const rcget = k => rcLabels.map(d => DB[d]?.[k]||0);
+  const rcBg  = col => rcLabels.map(d => d==='TOTAL'?C.purple+'cc':col+'cc');
+  const rcBgL = col => rcLabels.map(d => d==='TOTAL'?C.purple+'66':col+'55');
+  mkChart('ch-repr-con', { type:'bar', data:{ labels:rcLabels, datasets:[
+    { label:'Semi 1 Contracts%', data:rcget('reprS1'),      backgroundColor:rcBg(C.blue),        borderRadius:3, order:1 },
+    { label:'Semi 1 CETIP%',     data:rcget('reprCetipS1'), backgroundColor:rcBgL(C.blue),       borderRadius:3, order:1 },
+    { label:'Semi 2 Contracts%', data:rcget('reprS2'),      backgroundColor:rcBg(C.amber),       borderRadius:3, order:1 },
+    { label:'Semi 2 CETIP%',     data:rcget('reprCetipS2'), backgroundColor:rcBgL(C.amber),      borderRadius:3, order:1 },
+    { label:'Semi 3 Contracts%', data:rcget('reprS3'),      backgroundColor:rcBg(C.green),       borderRadius:3, order:1 },
+    { label:'Semi 3 CETIP%',     data:rcget('reprCetipS3'), backgroundColor:rcBgL(C.green),      borderRadius:3, order:1 },
+  ]}, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{position:'top'}},
+    scales:{ x:{ticks:{maxRotation:30,font:{size:10}}}, y:{ticks:{callback:v=>v+'%'}} } }
+  });
+  document.querySelectorAll('.rc-lbl').forEach(l=>{ l.classList.add('active'); l.querySelector('.chk-box').classList.add('active'); });
+}
+function buildTables(vDNs) {
+  const allRows = [...vDNs, 'TOTAL'];
+
+  document.getElementById('tbl-contracts').innerHTML = allRows.map(dn => {
+    const d = DB[dn]; if (!d) return '';
+    const isTot = dn === 'TOTAL';
+    return `<tr class="${isTot?'total-row':''}">
+      <td>${dn}</td>
+      <td><span class="badge badge-blue">${d.varejo}</span></td><td>${d.cetipV}</td>
+      <td><span class="badge badge-amber">${d.fleet}</span></td><td>${d.cetipF}</td>
+      <td><span class="badge badge-green">${d.usado}</span></td><td>${d.cetipU}</td>
+      <td><strong>${d.total}</strong></td><td>${d.totalCetip}</td>
+      <td>${d.mktShare.toFixed(2)}%</td>
+    </tr>`;
+  }).join('');
+
+  document.getElementById('tbl-share').innerHTML = allRows.map(dn => {
+    const d = DB[dn]; if (!d) return '';
+    return `<tr class="${dn==='TOTAL'?'total-row':''}"><td>${dn}</td>
+      <td>${bdg(d.shareV,GOALS.retail)}</td><td>${bdg(d.shareF,GOALS.fleet)}</td>
+      <td>${bdg(d.shareU,GOALS.used)}</td><td>${d.mktShare.toFixed(2)}%</td>
+    </tr>`;
+  }).join('');
+
+  document.getElementById('tbl-tiers').innerHTML = allRows.map(dn => {
+    const d = DB[dn]; if (!d) return '';
+    return `<tr class="${dn==='TOTAL'?'total-row':''}"><td>${dn}</td>
+      <td>${d.semi1}</td><td>${d.cetipS1}</td><td>${bdg(d.shareS1,GOALS.tier)}</td>
+      <td>${d.semi2}</td><td>${d.cetipS2}</td><td>${bdg(d.shareS2,GOALS.tier)}</td>
+      <td>${d.semi3}</td><td>${d.cetipS3}</td><td>${bdg(d.shareS3,GOALS.tier)}</td>
+      <td>${d.usado}</td><td>${bdg(d.shareU,GOALS.used)}</td>
+    </tr>`;
+  }).join('');
+
+  document.getElementById('tbl-isr').innerHTML = allRows.map(dn => {
+    const d = DB[dn]; if (!d) return '';
+    const hit=d.isr>=GOALS.isr, near=d.isr>=90;
+    const perf=hit?['badge-green','✅ Achieved']:near?['badge-blue','🔶 Close']:['badge-amber','⚠️ Below'];
+    return `<tr class="${dn==='TOTAL'?'total-row':''}"><td>${dn}</td>
+      <td style="color:${hit?'#4caf85':'#c9933a'};font-weight:600">${d.isr.toFixed(2)}%</td>
+      <td>${d.ratioIsr.toFixed(2)}%</td><td>${d.isrOkm}</td><td>${d.isrUsado}</td><td>${d.total}</td>
+      <td><span class="badge ${perf[0]}">${perf[1]}</span></td>
+    </tr>`;
+  }).join('');
+
+  document.getElementById('tbl-leakage').innerHTML = allRows.map(dn => {
+    const d = DB[dn]; if (!d) return '';
+    const col = v => `style="color:${v<0?'#c0504d':v>0?'#c9933a':'var(--text2)'};font-weight:${v!==0?'600':'400'}"`;
+    return `<tr class="${dn==='TOTAL'?'total-row':''}"><td>${dn}</td>
+      <td ${col(d.fuga1)}>${d.fuga1}</td><td>${d.fuga1m.toFixed(2)}</td><td ${col(d.gap1)}>${d.gap1.toFixed(2)}%</td>
+      <td ${col(d.fuga2)}>${d.fuga2}</td><td>${d.fuga2m.toFixed(2)}</td><td ${col(d.gap2)}>${d.gap2.toFixed(2)}%</td>
+      <td ${col(d.fuga3)}>${d.fuga3}</td><td>${d.fuga3m.toFixed(2)}</td><td ${col(d.gap3)}>${d.gap3.toFixed(2)}%</td>
+    </tr>`;
+  }).join('');
+
+  document.getElementById('tbl-market').innerHTML = allRows.map(dn => {
+    const d = DB[dn]; if (!d) return '';
+    return `<tr class="${dn==='TOTAL'?'total-row':''}"><td>${dn}</td>
+      <td>${d.varejo}</td><td>${d.reprV.toFixed(2)}%</td><td>${d.reprCetipV.toFixed(2)}%</td><td>${bdg(d.shareV,GOALS.retail)}</td>
+      <td>${d.fleet}</td><td>${d.reprF.toFixed(2)}%</td><td>${d.reprCetipF.toFixed(2)}%</td><td>${bdg(d.shareF,GOALS.fleet)}</td>
+      <td>${d.usado}</td><td>${d.reprU.toFixed(2)}%</td><td>${d.reprCetipU.toFixed(2)}%</td><td>${bdg(d.shareU,GOALS.used)}</td>
+    </tr>`;
+  }).join('');
+
+  const reprEl = document.getElementById('tbl-repr');
+  if (reprEl) reprEl.innerHTML = allRows.map(dn => {
+    const d = DB[dn]; if (!d) return '';
+    const f = v => (v||0).toFixed(2)+'%';
+    return `<tr class="${dn==='TOTAL'?'total-row':''}"><td>${dn}</td>
+      <td>${f(d.reprV)}</td><td>${f(d.reprCetipV)}</td>
+      <td>${f(d.reprF)}</td><td>${f(d.reprCetipF)}</td>
+      <td>${f(d.reprU)}</td><td>${f(d.reprCetipU)}</td>
+      <td>${f(d.reprS1tot)}</td><td>${f(d.reprCetipS1tot)}</td>
+      <td>${f(d.reprS2tot)}</td><td>${f(d.reprCetipS2tot)}</td>
+      <td>${f(d.reprS3tot)}</td><td>${f(d.reprCetipS3tot)}</td>
+      <td>${f(d.reprS1)}</td><td>${f(d.reprCetipS1)}</td>
+      <td>${f(d.reprS2)}</td><td>${f(d.reprCetipS2)}</td>
+      <td>${f(d.reprS3)}</td><td>${f(d.reprCetipS3)}</td>
+    </tr>`;
+  }).join('');
+}
+function toggleReprSeg(idx, lbl) {
+  const chart = charts['ch-repr-seg']; if (!chart) return;
+  // each SoF toggle hides/shows a pair (contracts + cetip)
+  const i1 = idx*2, i2 = idx*2+1;
+  const hidden = !!chart.getDatasetMeta(i1).hidden;
+  [i1,i2].forEach(i => { chart.getDatasetMeta(i).hidden = !hidden; });
+  chart.update();
+  lbl.classList.toggle('active', hidden);
+  lbl.querySelector('.chk-box').classList.toggle('active', hidden);
+}
+function setReprSegSort(mode, btn) {
+  reprSegSort = mode;
+  document.querySelectorAll('[id^="rs-sort-"]').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  rebuildReprSeg();
+}
+function toggleReprSegTotal(lbl) {
+  showReprSegTotal = !showReprSegTotal;
+  const box = document.getElementById('rs-total-box');
+  box.classList.toggle('active', showReprSegTotal);
+  box.style.background = showReprSegTotal ? 'rgba(139,126,200,0.15)' : 'transparent';
+  box.textContent = showReprSegTotal ? '✓' : '';
+  lbl.classList.toggle('active', showReprSegTotal);
+  rebuildReprSeg();
+}
+function rebuildReprSeg() {
+  const hidden = [0,1,2,3,4,5].map(i => !!charts['ch-repr-seg']?.getDatasetMeta(i)?.hidden);
+  const vDNs = vis(); buildCharts(vDNs, vDNs.length);
+  requestAnimationFrame(() => {
+    hidden.forEach((h,i) => { const m=charts['ch-repr-seg']?.getDatasetMeta(i); if(m) m.hidden=h; });
+    charts['ch-repr-seg']?.update();
+  });
+}
+function toggleReprTot(idx, lbl) {
+  const chart = charts['ch-repr-tot']; if (!chart) return;
+  const i1 = idx*2, i2 = idx*2+1;
+  const hidden = !!chart.getDatasetMeta(i1).hidden;
+  [i1,i2].forEach(i => { chart.getDatasetMeta(i).hidden = !hidden; });
+  chart.update();
+  lbl.classList.toggle('active', hidden);
+  lbl.querySelector('.chk-box').classList.toggle('active', hidden);
+}
+function setReprTotSort(mode, btn) {
+  reprTotSort = mode;
+  document.querySelectorAll('[id^="rt-sort-"]').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  rebuildReprTot();
+}
+function toggleReprTotTotal(lbl) {
+  showReprTotTotal = !showReprTotTotal;
+  const box = document.getElementById('rt-total-box');
+  box.classList.toggle('active', showReprTotTotal);
+  box.style.background = showReprTotTotal ? 'rgba(139,126,200,0.15)' : 'transparent';
+  box.textContent = showReprTotTotal ? '✓' : '';
+  lbl.classList.toggle('active', showReprTotTotal);
+  rebuildReprTot();
+}
+function rebuildReprTot() {
+  const hidden = [0,1,2,3,4,5].map(i => !!charts['ch-repr-tot']?.getDatasetMeta(i)?.hidden);
+  const vDNs = vis(); buildCharts(vDNs, vDNs.length);
+  requestAnimationFrame(() => {
+    hidden.forEach((h,i) => { const m=charts['ch-repr-tot']?.getDatasetMeta(i); if(m) m.hidden=h; });
+    charts['ch-repr-tot']?.update();
+  });
+}
+function toggleReprCon(idx, lbl) {
+  const chart = charts['ch-repr-con']; if (!chart) return;
+  const i1 = idx*2, i2 = idx*2+1;
+  const hidden = !!chart.getDatasetMeta(i1).hidden;
+  [i1,i2].forEach(i => { chart.getDatasetMeta(i).hidden = !hidden; });
+  chart.update();
+  lbl.classList.toggle('active', hidden);
+  lbl.querySelector('.chk-box').classList.toggle('active', hidden);
+}
+function setReprConSort(mode, btn) {
+  reprConSort = mode;
+  document.querySelectorAll('[id^="rc-sort-"]').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  rebuildReprCon();
+}
+function toggleReprConTotal(lbl) {
+  showReprConTotal = !showReprConTotal;
+  const box = document.getElementById('rc-total-box');
+  box.classList.toggle('active', showReprConTotal);
+  box.style.background = showReprConTotal ? 'rgba(139,126,200,0.15)' : 'transparent';
+  box.textContent = showReprConTotal ? '✓' : '';
+  lbl.classList.toggle('active', showReprConTotal);
+  rebuildReprCon();
+}
+function rebuildReprCon() {
+  const hidden = [0,1,2,3,4,5].map(i => !!charts['ch-repr-con']?.getDatasetMeta(i)?.hidden);
+  const vDNs = vis(); buildCharts(vDNs, vDNs.length);
+  requestAnimationFrame(() => {
+    hidden.forEach((h,i) => { const m=charts['ch-repr-con']?.getDatasetMeta(i); if(m) m.hidden=h; });
+    charts['ch-repr-con']?.update();
+  });
+}
+</script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+  :root {
+    --bg:#000; --surface:#0f0f0f; --s2:#171717; --s3:#1f1f1f;
+    --border:#2a2a2a; --border2:#333;
+    --text:#e2e2e2; --text2:#a0a0a0; --muted:#606060;
+    --blue:#5b8dee; --green:#4caf85; --amber:#c9933a; --red:#c0504d; --purple:#8b7ec8;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:var(--bg); color:var(--text); font-family:'Inter',sans-serif; min-height:100vh; padding:22px 26px; font-size:14px; -webkit-font-smoothing:antialiased; }
+
+  /* HEADER */
+  .header { display:flex; width:100%; align-items:center; justify-content:space-between; margin-bottom:12px; padding-bottom:12px; border-bottom:1px solid var(--border); flex-wrap:wrap; gap:10px; }
+  .header-left h1 { font-size:1.08rem; font-weight:600; letter-spacing:-0.3px; }
+  .header-left p  { color:var(--muted); font-size:0.74rem; margin-top:3px; }
+  .hdr-right { display:flex; width:100%; gap:8px; align-items:center; }
+  .hdr-btn { padding:5px 13px; border-radius:5px; border:1px solid var(--border2); background:var(--s2); color:var(--text2); cursor:pointer; font-family:'Inter',sans-serif; font-size:0.73rem; font-weight:500; transition:all 0.12s; }
+  .hdr-btn:hover { color:var(--text); background:var(--s3); }
+  .hdr-btn.primary { border-color:var(--blue); color:var(--blue); }
+
+  /* UPDATE PANEL */
+  .update-panel { display:none; background:var(--surface); border:1px solid var(--border2); border-radius:9px; padding:22px; min-height:220px; display:flex; width:100%; flex-direction:column; justify-content:space-between; margin-bottom:14px; }
+  .update-panel.open { display:block; }
+  .update-panel h3 { font-size:0.72rem; font-weight:600; color:var(--text2); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:10px; }
+  .update-panel p  { font-size:0.76rem; color:var(--muted); margin-bottom:10px; line-height:1.6; }
+  .update-panel textarea { width:100%; height:120px; background:var(--s2); border:1px solid var(--border2); border-radius:6px; color:var(--text); font-family:'Inter',sans-serif; font-size:0.75rem; padding:10px; resize:vertical; outline:none; }
+  .update-panel textarea:focus { border-color:var(--blue); }
+  .update-actions { display:flex; width:100%; gap:8px; margin-top:10px; }
+  .update-err { font-size:0.73rem; color:var(--red); margin-top:6px; display:none; }
+
+  /* SYNC BAR */
+  .sync-bar { display:flex; width:100%; align-items:center; gap:10px; margin-bottom:12px; padding:7px 12px; background:var(--surface); border:1px solid var(--border); border-radius:7px; font-size:0.73rem; }
+  .sync-dot { width:7px; height:7px; border-radius:50%; background:var(--green); flex-shrink:0; }
+  .sync-text { color:var(--text2); }
+  .sync-count { margin-left:auto; color:var(--muted); font-size:0.7rem; }
+
+  /* FILTER BAR */
+  .filter-bar { display:flex; width:100%; align-items:center; gap:6px; margin-bottom:12px; flex-wrap:wrap; padding:9px 12px; background:var(--surface); border:1px solid var(--border); border-radius:8px; }
+  .filter-label { font-size:0.64rem; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:0.6px; margin-right:4px; white-space:nowrap; }
+  .filter-hint  { font-size:0.64rem; color:var(--muted); margin-left:auto; font-style:italic; }
+  .dn-btn { padding:4px 11px; border-radius:5px; border:1px solid var(--border); background:transparent; color:var(--text2); cursor:pointer; font-family:'Inter',sans-serif; font-size:0.71rem; font-weight:500; transition:all 0.12s; white-space:nowrap; }
+  .dn-btn:hover { border-color:var(--border2); color:var(--text); background:var(--s2); }
+  .dn-btn.active { background:var(--s3); border-color:var(--blue); color:var(--blue); }
+  .dn-btn.all.active { border-color:var(--text2); color:var(--text); }
+
+  /* TABS */
+  .tabs { display:flex; width:100%; gap:2px; margin-bottom:12px; background:var(--s2); border:1px solid var(--border); border-radius:8px; padding:3px; width:fit-content; flex-wrap:wrap; }
+  .tab { padding:5px 13px; border-radius:5px; border:none; background:transparent; color:var(--muted); cursor:pointer; font-family:'Inter',sans-serif; font-size:0.71rem; font-weight:500; transition:all 0.12s; }
+  .tab:hover { color:var(--text2); background:var(--s3); }
+  .tab.active { background:var(--s3); color:var(--text); border:1px solid var(--border2); }
+
+  .page { display:none; } .page.active { display:block; }
+
+  /* KPI */
+  .kpi-row { display:grid; gap:9px; margin-bottom:12px; }
+  .kpi-row.c2 { grid-template-columns:repeat(2,1fr); }
+  .kpi-row.c3 { grid-template-columns:repeat(3,1fr); }
+  .kpi-row.c4 { grid-template-columns:repeat(4,1fr); }
+  .kpi-row.c5 { grid-template-columns:repeat(5,1fr); }
+  .kpi-card { background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:13px 15px; }
+  .kpi-card:hover { border-color:var(--border2); }
+  .kpi-lbl { font-size:0.61rem; font-weight:500; letter-spacing:0.4px; color:var(--muted); text-transform:uppercase; margin-bottom:5px; line-height:1.3; }
+  .kpi-val { font-size:1.4rem; font-weight:700; letter-spacing:-0.5px; line-height:1; }
+  .kpi-val.blue   { color:var(--blue); }
+  .kpi-val.green  { color:var(--green); }
+  .kpi-val.amber  { color:var(--amber); }
+  .kpi-val.purple { color:var(--purple); }
+  .kpi-val.red    { color:var(--red); }
+  .kpi-meta { font-size:0.65rem; margin-top:5px; font-weight:500; }
+  .kpi-meta.ok   { color:var(--green); }
+  .kpi-meta.miss { color:var(--amber); }
+
+  /* CHARTS */
+  .charts-grid { display:grid; gap:9px; margin-bottom:12px; }
+  .charts-grid.c2 { grid-template-columns:repeat(2,1fr); }
+  .charts-grid.c1 { grid-template-columns:1fr; }
+  .chart-card { background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:15px 16px; }
+  .chart-card h3 { font-size:0.63rem; font-weight:600; letter-spacing:0.4px; color:var(--muted); text-transform:uppercase; margin-bottom:11px; }
+  .chart-wrap { position:relative; height:210px; }
+  .chart-wrap.tall { height:260px; }
+
+  /* TABLE */
+  .table-card { background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:15px 16px; margin-bottom:12px; overflow-x:auto; }
+  .table-card h3 { font-size:0.63rem; font-weight:600; color:var(--muted); text-transform:uppercase; margin-bottom:11px; letter-spacing:0.4px; }
+  table { width:100%; border-collapse:collapse; font-size:0.76rem; }
+  thead th { text-align:left; padding:7px 9px; background:var(--s2); color:var(--muted); font-size:0.6rem; letter-spacing:0.5px; font-weight:600; text-transform:uppercase; white-space:nowrap; }
+  thead th:first-child { border-radius:5px 0 0 5px; }
+  thead th:last-child  { border-radius:0 5px 5px 0; }
+  tbody tr { border-bottom:1px solid var(--border); transition:background 0.1s; }
+  tbody tr:hover { background:var(--s2); }
+  tbody tr.total-row { background:rgba(91,141,238,0.05); border-top:1px solid var(--border2); }
+  tbody tr.total-row td { color:var(--text); font-weight:600; }
+  tbody tr:last-child { border-bottom:none; }
+  tbody td { padding:8px 9px; color:var(--text2); white-space:nowrap; }
+  tbody td:first-child { color:var(--text); font-weight:500; }
+  .badge { display:inline-block; padding:2px 7px; border-radius:4px; font-size:0.66rem; font-weight:600; }
+  .badge-blue  { background:rgba(91,141,238,.1);  color:var(--blue); }
+  .badge-green { background:rgba(76,175,133,.1);  color:var(--green); }
+  .badge-amber { background:rgba(201,147,58,.1);  color:var(--amber); }
+  .badge-red   { background:rgba(192,80,77,.1);   color:var(--red); }
+  .section-title { font-size:0.65rem; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:0.5px; margin:14px 0 9px; border-bottom:1px solid var(--border); padding-bottom:6px; }
+
+  /* SHARE CHART CHECKBOXES */
+  .chk-label {
+    display:flex; width:100%; align-items:center; gap:8px; cursor:pointer;
+    user-select:none;
+  }
+  .chk-box {
+    display:inline-flex; align-items:center; justify-content:center;
+    width:18px; height:18px; border-radius:4px; border:1.5px solid;
+    font-size:0.72rem; font-weight:700; flex-shrink:0;
+    transition:all 0.12s;
+  }
+  .chk-box:not(.active) {
+    background:transparent !important;
+    color:transparent !important;
+    opacity:0.35;
+  }
+  .chk-text { font-size:0.75rem; font-weight:500; transition:opacity 0.12s; }
+  .chk-label:not(.active) .chk-text { opacity:0.35; }
+
+  /* SORT BUTTONS */
+  .sort-btn {
+    padding:3px 8px; border-radius:4px; border:1px solid var(--border);
+    background:transparent; color:var(--muted); cursor:pointer;
+    font-family:'Inter',sans-serif; font-size:0.66rem; font-weight:500;
+    transition:all 0.12s; white-space:nowrap;
+  }
+  .sort-btn:hover { border-color:var(--border2); color:var(--text2); }
+  .sort-btn.active { background:var(--s3); border-color:var(--blue); color:var(--blue); font-weight:600; }
+
+  @media(max-width:768px){
+    .kpi-row.c3,.kpi-row.c4,.kpi-row.c5 { grid-template-columns:repeat(2,1fr); }
+    .charts-grid.c2 { grid-template-columns:1fr; }
+    body { padding:12px; } .kpi-val { font-size:1.15rem; } .tabs { width:100%; }
+  }
+
+/* ===== EXECUTIVE UPGRADE ===== */
+.executive-banner{
+  background:linear-gradient(135deg,#111827,#0f172a);
+  border:1px solid #334155;
+  border-radius:12px;
+  padding:28px 32px;
+  margin-bottom:16px;
+  display:flex; width:100%;
+  justify-content:space-between;
+  align-items:center;
+  gap:16px;
+  flex-wrap:wrap;
+  box-shadow:0 10px 30px rgba(0,0,0,.25);
+}
+.executive-banner h2{
+  font-size:1.25rem;
+  margin-bottom:6px;
+}
+.executive-banner p{
+  color:#94a3b8;
+  font-size:.78rem;
+  line-height:1.5;
+}
+.exec-badges{
+  display:flex; width:100%;
+  gap:10px;
+  flex-wrap:wrap;
+}
+.exec-badge{
+  background:#111827;
+  border:1px solid #334155;
+  border-radius:10px;
+  padding:10px 14px;
+  min-width:140px;
+}
+.exec-badge .lbl{
+  color:#94a3b8;
+  font-size:.62rem;
+  text-transform:uppercase;
+  letter-spacing:.08em;
+}
+.exec-badge .val{
+  font-size:1.15rem;
+  font-weight:700;
+  margin-top:4px;
+}
+.priority-card{
+  border:1px solid #334155;
+  background:#111827;
+  border-radius:10px;
+  padding:14px;
+}
+.priority-title{
+  font-size:.7rem;
+  color:#94a3b8;
+  text-transform:uppercase;
+  margin-bottom:12px;
+  letter-spacing:.08em;
+}
+.priority-item{
+  display:flex; width:100%;
+  justify-content:space-between;
+  align-items:center;
+  padding:8px 0;
+  border-bottom:1px solid rgba(255,255,255,.06);
+}
+.priority-item:last-child{
+  border-bottom:none;
+}
+.priority-name{
+  color:#e2e8f0;
+  font-size:.78rem;
+}
+.priority-score{
+  font-weight:700;
+  color:#f59e0b;
+}
+.priority-level{
+  font-size:.68rem;
+  color:#94a3b8;
+}
+
+
+/* ===== FULL EXECUTIVE LAYOUT ===== */
+body{
+  min-height:100vh;
+  background:linear-gradient(180deg,#020817 0%, #071225 100%);
+}
+
+.container,
+.dashboard-container,
+main{
+  width:100%;
+  max-width:100%;
+}
+
+.page{
+  min-height:100vh;
+  padding-bottom:40px;
+}
+
+.executive-banner{
+  min-height:320px;
+  display:flex; width:100%;
+  flex-direction:column;
+  justify-content:space-between;
+}
+
+#executive-diagnosis{
+  width:100%;
+}
+
+.chart-grid,
+.cards-grid,
+.metrics-grid{
+  display:grid !important;
+  grid-template-columns:repeat(auto-fit,minmax(320px,1fr));
+  gap:18px;
+  width:100%;
+}
+
+.chart-card,
+.table-card,
+.metric-card{
+  height:100%;
+}
+
+canvas{
+  width:100% !important;
+}
+
+#safety-margin-panel{
+  width:100%;
+}
+
+#safety-margin-grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(300px,1fr));
+  gap:18px;
+}
+
+.priority-card{
+  width:100%;
+  min-height:520px;
+}
+
+.priority-item{
+  padding:18px 0;
+}
+
+.tab-content{
+  width:100%;
+}
+
+@media (min-width:1600px){
+  .executive-banner{
+    min-height:360px;
+  }
+
+  .priority-card{
+    min-height:640px;
+  }
+}
+
+
+.chart-card{
+    min-height:480px;
+  }
+
+  .chart-card canvas{
+    min-height:360px !important;
+  }
+
+  .priority-card{
+    min-height:auto;
+  }
+}
+
+
+.chart-card{
+    min-height:480px !important;
+  }
+
+  .chart-card canvas{
+    min-height:360px !important;
+  }
+}
+
+
+/* ===== EXECUTIVE CLEAN BALANCED LAYOUT ===== */
+
+body{
+  background:#081120 !important;
+  color:#e5e7eb;
+  overflow-x:hidden;
+  font-family:'Inter',sans-serif;
+}
+
+.page,
+.tab-content,
+.dashboard-container,
+main{
+  width:100%;
+  max-width:100%;
+}
+
+.executive-banner{
+  background:linear-gradient(135deg,#0b1324,#0f1c35);
+  border:1px solid rgba(255,255,255,.06);
+  border-radius:18px;
+  padding:28px 32px !important;
+  box-shadow:0 8px 28px rgba(0,0,0,.18);
+  margin-bottom:24px;
+}
+
+.chart-grid,
+.charts-grid,
+.cards-grid,
+.metrics-grid{
+  display:grid;
+  gap:22px !important;
+  align-items:start;
+}
+
+.chart-grid,
+.charts-grid.c2{
+  grid-template-columns:repeat(auto-fit,minmax(520px,1fr)) !important;
+}
+
+.chart-card,
+.table-card,
+.metric-card,
+.priority-card{
+  background:#0f172a !important;
+  border:1px solid rgba(255,255,255,.05);
+  border-radius:18px !important;
+  box-shadow:0 6px 20px rgba(0,0,0,.12);
+  overflow:hidden;
+}
+
+.chart-card{
+  padding:22px !important;
+}
+
+.chart-card h3{
+  font-size:.72rem !important;
+  letter-spacing:.08em;
+  text-transform:uppercase;
+  color:#94a3b8 !important;
+  margin-bottom:16px !important;
+}
+
+.chart-wrap{
+  height:320px !important;
+}
+
+.chart-wrap.tall{
+  height:420px !important;
+}
+
+canvas{
+  width:100% !important;
+}
+
+.kpi-card,
+.metric-card{
+  border-radius:16px !important;
+  border:1px solid rgba(255,255,255,.05);
+  background:#0f172a !important;
+  box-shadow:0 4px 16px rgba(0,0,0,.10);
+}
+
+.kpi-row{
+  gap:18px !important;
+}
+
+.priority-card{
+  padding:24px !important;
+}
+
+.priority-item{
+  padding:16px 0 !important;
+}
+
+#safety-margin-panel{
+  width:100%;
+  border-radius:18px !important;
+  padding:24px !important;
+}
+
+#safety-margin-grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(180px,240px));justify-content:center;
+  gap:18px;
+}
+
+table{
+  font-size:.76rem !important;
+}
+
+thead th{
+  background:#172033 !important;
+}
+
+tbody tr:hover{
+  background:#131d30 !important;
+}
+
+@media(max-width:1200px){
+  .chart-grid,
+  .charts-grid.c2{
+    grid-template-columns:1fr !important;
+  }
+}
+
+
+/* ===== USER REQUESTED LAYOUT ADJUSTMENTS ===== */
+
+/* Title centered */
+.executive-banner h1,
+.banner-title,
+.dashboard-title{
+  text-align:center !important;
+  width:100%;
+}
+
+/* Strategic Focus / Network Risk / Regional Stability centered */
+.executive-summary,
+.summary-grid,
+.executive-cards{
+  display:flex !important;
+  justify-content:center !important;
+  align-items:center !important;
+  gap:18px !important;
+  flex-wrap:wrap;
+}
+
+/* Regional Priority moved visually before charts */
+.priority-card{
+  order:-1;
+  margin-bottom:24px !important;
+}
+
+/* Safety Margin cards narrower */
+#safety-margin-grid{
+  display:grid !important;
+  grid-template-columns:repeat(auto-fit,minmax(220px,280px)) !important;
+  justify-content:flex-start !important;
+  gap:16px !important;
+}
+
+/* Filters centered and narrower */
+.filter-box,
+.chart-filters,
+.controls-wrapper{
+  max-width:760px !important;
+  margin:0 auto 16px auto !important;
+  justify-content:center !important;
+}
+
+/* Charts layout: 2 on top, 1 below */
+.charts-grid.c2{
+  grid-template-columns:1fr 1fr !important;
+  align-items:start;
+}
+
+.charts-grid.c1{
+  grid-template-columns:1fr !important;
+  max-width:1100px;
+  margin:0 auto;
+}
+
+.chart-card{
+  width:100%;
+}
+
+@media(max-width:1100px){
+  .charts-grid.c2{
+    grid-template-columns:1fr !important;
+  }
+}
+
+</style>
+
+<style>
+
+/* ===== CENTER TITLE ===== */
+.executive-banner h2,
+.executive-banner h1{
+    width:100%;
+    text-align:center !important;
+    display:block;
+}
+
+/* ===== CENTER TOP EXECUTIVE CARDS ===== */
+.exec-badges{
+    width:100%;
+    display:flex !important;
+    justify-content:center !important;
+    align-items:center !important;
+    gap:18px !important;
+    flex-wrap:wrap;
+    margin-top:20px;
+}
+
+/* ===== SAFETY CARDS NARROWER ===== */
+#safety-margin-grid{
+    display:grid !important;
+    grid-template-columns:repeat(auto-fit,minmax(180px,220px)) !important;
+    justify-content:center !important;
+    gap:14px !important;
+}
+
+/* ===== REGIONAL PRIORITY ABOVE CHARTS ===== */
+.priority-card{
+    margin-bottom:26px !important;
+}
+
+/* ===== CHARTS AESTHETIC BASED ON REFERENCE ===== */
+.chart-card{
+    background:#05070b !important;
+    border:1px solid rgba(255,255,255,.08) !important;
+    border-radius:18px !important;
+    padding:22px !important;
+    box-shadow:none !important;
+}
+
+.chart-card h3{
+    color:#8b8b93 !important;
+    font-size:.82rem !important;
+    text-transform:uppercase !important;
+    letter-spacing:.08em !important;
+    margin-bottom:18px !important;
+}
+
+/* ===== CHARTS LAYOUT ===== */
+.chart-grid,
+.charts-grid{
+    display:grid !important;
+    grid-template-columns:1fr 1fr !important;
+    gap:22px !important;
+    align-items:start !important;
+}
+
+.chart-grid > :nth-child(3),
+.charts-grid > :nth-child(3){
+    grid-column:1 / span 2 !important;
+    width:100%;
+    max-width:1200px;
+    margin:0 auto;
+}
+
+/* ===== FILTERS ===== */
+.filter-container,
+.filters,
+.toolbar,
+.controls{
+    display:flex !important;
+    justify-content:center !important;
+    align-items:center !important;
+    gap:12px !important;
+    margin:0 auto 18px auto !important;
+}
+
+select{
+    max-width:220px !important;
+}
+
+@media(max-width:1100px){
+
+    .chart-grid,
+    .charts-grid{
+        grid-template-columns:1fr !important;
+    }
+
+    .chart-grid > :nth-child(3),
+    .charts-grid > :nth-child(3){
+        grid-column:auto !important;
+        max-width:100%;
+    }
+}
+
+</style>
+
+
+<style>
+
+/* ===== SHORTER CHARTS FOR CLEANER AESTHETIC ===== */
+
+.chart-card{
+    min-height:auto !important;
+    padding:18px 20px !important;
+}
+
+.chart-wrap{
+    height:240px !important;
+}
+
+.chart-wrap.tall{
+    height:300px !important;
+}
+
+.chart-card canvas{
+    max-height:240px !important;
+    min-height:220px !important;
+}
+
+.chart-card h3{
+    margin-bottom:12px !important;
+}
+
+@media(min-width:1600px){
+
+    .chart-wrap{
+        height:260px !important;
+    }
+
+    .chart-wrap.tall{
+        height:320px !important;
+    }
+
+    .chart-card canvas{
+        max-height:260px !important;
+        min-height:240px !important;
+    }
+}
+
+</style>
+
+
+<style>
+
+/* ===== EXECUTIVE VISUAL REFINEMENT ===== */
+
+/* charts cleaner and easier to analyze */
+.chart-card{
+    background:linear-gradient(180deg,#05070b 0%, #0a1020 100%) !important;
+    border:1px solid rgba(255,255,255,.06) !important;
+    border-radius:22px !important;
+    padding:20px 22px !important;
+    box-shadow:0 10px 30px rgba(0,0,0,.18) !important;
+}
+
+.chart-card:hover{
+    border-color:rgba(91,141,238,.25) !important;
+    transition:.2s ease;
+}
+
+.chart-card h3{
+    font-size:.78rem !important;
+    letter-spacing:.08em !important;
+    color:#a8b0c0 !important;
+    margin-bottom:14px !important;
+}
+
+/* charts visually shorter and wider */
+.chart-wrap{
+    height:210px !important;
+}
+
+.chart-wrap.tall{
+    height:250px !important;
+}
+
+.chart-card canvas{
+    max-height:210px !important;
+}
+
+/* ===== FILTER IMPROVEMENT ===== */
+
+/* dealership filter near charts */
+.filter-bar{
+    position:sticky;
+    top:10px;
+    z-index:20;
+    max-width:1200px;
+    margin:0 auto 18px auto !important;
+    padding:10px 14px !important;
+    background:rgba(15,23,42,.92) !important;
+    backdrop-filter:blur(10px);
+    border:1px solid rgba(255,255,255,.06) !important;
+    border-radius:16px !important;
+    justify-content:center !important;
+    box-shadow:0 8px 24px rgba(0,0,0,.15);
+}
+
+#dnButtons{
+    justify-content:center !important;
+    gap:8px !important;
+}
+
+.dn-btn{
+    border-radius:999px !important;
+    padding:6px 12px !important;
+    background:#111827 !important;
+    border:1px solid rgba(255,255,255,.06) !important;
+}
+
+.dn-btn.active{
+    background:#1d4ed8 !important;
+    border-color:#3b82f6 !important;
+    color:white !important;
+}
+
+/* make chart filter boxes elegant */
+.chart-card > div[style*="gap:8px"] > div{
+    background:#0f172a !important;
+    border:1px solid rgba(255,255,255,.06) !important;
+    border-radius:14px !important;
+    padding:10px 12px !important;
+}
+
+/* layout cleaner */
+.charts-grid.c2{
+    gap:18px !important;
+}
+
+.charts-grid.c1{
+    max-width:1400px;
+    margin:0 auto;
+}
+
+</style>
+
+
+<style>
+#page-repr .chart-card{
+    background:linear-gradient(180deg,#060b14 0%, #0d1728 100%) !important;
+}
+#page-repr .charts-grid{
+    gap:18px !important;
+}
+#page-repr .chart-wrap{
+    height:230px !important;
+}
+</style>
+
+</head>
+<body>
+
+<!-- HEADER -->
+<div class="header">
+  <div class="header-left">
+    <h1>Executive Regional Performance Dashboard</h1>
+    <p>Retail · Fleet · Used · ISR · CETIP · Leakage · Market Share</p>
+  </div>
+  <div class="hdr-right">
+    <button class="hdr-btn primary" onclick="toggleUpdatePanel()">📋 Update Data</button>
+  </div>
+</div>
+
+<!-- UPDATE PANEL -->
+<div class="update-panel" id="updatePanel">
+  <h3>📋 Paste new data to update dashboard</h3>
+  <p>Copy your entire table from Google Sheets (Ctrl+A → Ctrl+C) and paste below. The dashboard updates instantly.</p>
+  <textarea id="pasteArea" placeholder="Paste your Google Sheets data here (Ctrl+V)..."></textarea>
+  <div class="update-actions">
+    <button class="hdr-btn primary" onclick="processData()">✅ Update Dashboard</button>
+    <button class="hdr-btn" onclick="toggleUpdatePanel()">Cancel</button>
+  </div>
+  <div class="update-err" id="updateErr"></div>
+</div>
+
+<!-- SYNC BAR -->
+<div class="sync-bar">
+  <div class="sync-dot" id="syncDot"></div>
+  <span class="sync-text" id="syncText">Data loaded</span>
+  <span class="sync-count" id="syncCount"></span>
+</div>
+
+<!-- FILTER BAR -->
+<div class="filter-bar">
+  <span class="filter-label">Dealership</span>
+  <button class="dn-btn all active" id="btn-all" onclick="toggleAll()">All</button>
+  <div id="dnButtons" style="display:flex; width:100%;gap:6px;flex-wrap:wrap;"></div>
+  <span class="filter-hint">Select one or more to compare</span>
+</div>
+
+<!-- TABS -->
+
+
+
+  <div class="summary-card">
+      <div class="summary-label">TIER 2</div>
+      <div class="summary-value" style="color:#E3A93B;">Growth Opportunity</div>
+      <div class="summary-text">
+          Best balance between production scale and upside potential.
+          Opportunity to increase capture efficiency with controlled regional exposure.
+      </div>
+  </div>
+
+  <div class="summary-card">
+      <div class="summary-label">TIER 3</div>
+      <div class="summary-value" style="color:#52C59D;">Risk & Volatility</div>
+      <div class="summary-text">
+          Lower production base increases share volatility impact.
+          Requires tactical monitoring and stronger commercial stability.
+      </div>
+  </div>
+
+</div>
+
+<div class="tabs">
+  <button class="tab active" onclick="showPage('contracts',event)">📊 Contracts</button>
+  <button class="tab" onclick="showPage('share',event)">🎯 Share YTD</button>
+  <button class="tab" onclick="showPage('tiers',event)">📅 Used by Tier</button>
+  <button class="tab" onclick="showPage('isr',event)">📈 ISR</button>
+  <button class="tab" onclick="showPage('leakage',event)">🚨 Leakage</button>
+  <button class="tab" onclick="showPage('market',event)">📌 Market Share</button>
+  <button class="tab" onclick="showPage('repr',event)">📐 Representatividade</button>
+</div>
+
+
+<div class="executive-banner">
+  <div>
+    <div style="width:100%;text-align:center;"><h2>Regional Financial Performance Cockpit</h2></div>
+    <p>Macro executive diagnosis of regional financial performance, growth opportunities, operational risks and dealership prioritization.</p>
+  </div>
+  <div class="exec-badges" style="width:100%;display:flex;justify-content:center;align-items:center;gap:18px;flex-wrap:wrap;margin-top:18px;">
+    <div class="exec-badge">
+      <div class="lbl">Strategic Focus</div>
+      <div class="val" style="color:#5b8dee">Performance vs Target</div>
+    </div>
+    <div class="exec-badge">
+      <div class="lbl">Network Risk</div>
+      <div class="val" style="color:#c9933a">Dealer Dependency</div>
+    </div>
+    <div class="exec-badge">
+      <div class="lbl">Regional Stability</div>
+      <div class="val" style="color:#4caf85">Monitored</div>
+    </div>
+  
+<div id="executive-diagnosis" style="
+margin-top:18px;
+padding-top:16px;
+border-top:1px solid rgba(255,255,255,.08);
+display:grid;
+grid-template-columns:repeat(auto-fit,minmax(360px,1fr));
+gap:12px;
+">
+</div>
+
+</div>
+
+
+<div id="safety-margin-panel" style="
+margin:24px 0;
+background:#071225;
+border:1px solid rgba(255,255,255,.08);
+border-radius:14px;
+padding:28px;
+">
+  <div style="
+    font-size:.8rem;
+    text-transform:uppercase;
+    color:#94a3b8;
+    letter-spacing:.08em;
+    margin-bottom:16px;
+    font-weight:700;
+  ">
+    Safety Margin Analysis — Contracts Above Target Threshold
+  </div>
+
+  <div id="safety-margin-grid" style="
+    display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(240px,1fr));
+    gap:14px;
+  "></div>
+</div>
+
+<div style="height:24px"></div>
+<!-- PAGE: CONTRACTS -->
+<div class="page active" id="page-contracts">
+  <div class="kpi-row c4">
+    <div class="kpi-card"><div class="kpi-lbl">Retail Contracts</div><div class="kpi-val blue" id="k-varejo">—</div></div>
+    <div class="kpi-card"><div class="kpi-lbl">Fleet Contracts</div><div class="kpi-val amber" id="k-fleet">—</div></div>
+    <div class="kpi-card"><div class="kpi-lbl">Used Contracts</div><div class="kpi-val green" id="k-usado">—</div></div>
+    <div class="kpi-card"><div class="kpi-lbl">Total Contracts</div><div class="kpi-val purple" id="k-total">—</div></div>
+  </div>
+  <div class="kpi-row c4">
+    <div class="kpi-card"><div class="kpi-lbl">CETIP Retail</div><div class="kpi-val blue" id="k-cv">—</div></div>
+    <div class="kpi-card"><div class="kpi-lbl">CETIP Fleet</div><div class="kpi-val amber" id="k-cf">—</div></div>
+    <div class="kpi-card"><div class="kpi-lbl">CETIP Used</div><div class="kpi-val green" id="k-cu">—</div></div>
+    <div class="kpi-card"><div class="kpi-lbl">Total CETIP</div><div class="kpi-val purple" id="k-ct">—</div></div>
+  </div>
+  <!-- VOLUME CHART with filters -->
+  <div class="charts-grid c1">
+    <div class="chart-card">
+      <h3 style="margin-bottom:10px">Contract Volume by Dealership</h3>
+      <div style="display:flex; width:100%;gap:8px;margin-bottom:12px;flex-wrap:wrap;align-items:flex-start;">
+        <!-- SoF -->
+        <div style="background:var(--s2);border:1px solid var(--border2);border-radius:6px;padding:7px 10px;">
+          <div style="font-size:0.58rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px;">SoF</div>
+          <div style="display:flex; width:100%;flex-direction:row;gap:6px;flex-wrap:wrap;">
+            <label class="chk-label cv-lbl" onclick="toggleVolSeries(0,this)">
+              <span class="chk-box active" style="border-color:#5b8dee;background:rgba(91,141,238,0.15);color:#5b8dee;width:14px;height:14px;font-size:0.6rem;">✓</span>
+              <span class="chk-text" style="color:#5b8dee;font-size:0.68rem;">Retail</span>
+            </label>
+            <label class="chk-label cv-lbl" onclick="toggleVolSeries(1,this)">
+              <span class="chk-box active" style="border-color:#c9933a;background:rgba(201,147,58,0.15);color:#c9933a;width:14px;height:14px;font-size:0.6rem;">✓</span>
+              <span class="chk-text" style="color:#c9933a;font-size:0.68rem;">Fleet</span>
+            </label>
+            <label class="chk-label cv-lbl" onclick="toggleVolSeries(2,this)">
+              <span class="chk-box active" style="border-color:#4caf85;background:rgba(76,175,133,0.15);color:#4caf85;width:14px;height:14px;font-size:0.6rem;">✓</span>
+              <span class="chk-text" style="color:#4caf85;font-size:0.68rem;">Used</span>
+            </label>
+          </div>
+        </div>
+        <!-- Sort & Display -->
+        <div style="background:var(--s2);border:1px solid var(--border2);border-radius:6px;padding:7px 10px;">
+          <div style="font-size:0.58rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px;">Sort & Display</div>
+          <div style="display:flex; width:100%;flex-direction:row;gap:6px;align-items:center;flex-wrap:wrap;">
+            <button id="vol-sort-default" class="sort-btn active" onclick="setVolSort('default',this)">Default</button>
+            <button id="vol-sort-alpha"   class="sort-btn"        onclick="setVolSort('alpha',this)">A→Z</button>
+            <button id="vol-sort-desc"    class="sort-btn"        onclick="setVolSort('desc',this)">↓ High</button>
+            <button id="vol-sort-asc"     class="sort-btn"        onclick="setVolSort('asc',this)">↑ Low</button>
+            <div style="width:1px;height:16px;background:var(--border2);margin:0 2px;"></div>
+            <label class="chk-label" onclick="toggleVolTotal(this)">
+              <span class="chk-box" id="vol-total-box" style="border-color:#8b7ec8;background:transparent;color:#8b7ec8;width:14px;height:14px;font-size:0.6rem;"></span>
+              <span class="chk-text" style="color:#8b7ec8;font-size:0.68rem;">Total</span>
+            </label>
+          </div>
+        </div>
+      </div>
+      <div class="chart-wrap"><canvas id="ch-vol"></canvas></div>
+    </div>
+  </div>
+
+  <!-- MIX % CHART with filters -->
+  <div class="charts-grid c1">
+    <div class="chart-card">
+      <h3 style="margin-bottom:10px">Contract Mix % by Dealership</h3>
+      <div style="display:flex; width:100%;gap:8px;margin-bottom:12px;flex-wrap:wrap;align-items:flex-start;">
+        <!-- SoF -->
+        <div style="background:var(--s2);border:1px solid var(--border2);border-radius:6px;padding:7px 10px;">
+          <div style="font-size:0.58rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px;">SoF</div>
+          <div style="display:flex; width:100%;flex-direction:row;gap:6px;flex-wrap:wrap;">
+            <label class="chk-label cp-lbl" onclick="togglePctSeries(0,this)">
+              <span class="chk-box active" style="border-color:#5b8dee;background:rgba(91,141,238,0.15);color:#5b8dee;width:14px;height:14px;font-size:0.6rem;">✓</span>
+              <span class="chk-text" style="color:#5b8dee;font-size:0.68rem;">Retail</span>
+            </label>
+            <label class="chk-label cp-lbl" onclick="togglePctSeries(1,this)">
+              <span class="chk-box active" style="border-color:#c9933a;background:rgba(201,147,58,0.15);color:#c9933a;width:14px;height:14px;font-size:0.6rem;">✓</span>
+              <span class="chk-text" style="color:#c9933a;font-size:0.68rem;">Fleet</span>
+            </label>
+            <label class="chk-label cp-lbl" onclick="togglePctSeries(2,this)">
+              <span class="chk-box active" style="border-color:#4caf85;background:rgba(76,175,133,0.15);color:#4caf85;width:14px;height:14px;font-size:0.6rem;">✓</span>
+              <span class="chk-text" style="color:#4caf85;font-size:0.68rem;">Used</span>
+            </label>
+          </div>
+        </div>
+        <!-- Sort & Display -->
+        <div style="background:var(--s2);border:1px solid var(--border2);border-radius:6px;padding:7px 10px;">
+          <div style="font-size:0.58rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px;">Sort & Display</div>
+          <div style="display:flex; width:100%;flex-direction:row;gap:6px;align-items:center;flex-wrap:wrap;">
+            <button id="pct-sort-default" class="sort-btn active" onclick="setPctSort('default',this)">Default</button>
+            <button id="pct-sort-alpha"   class="sort-btn"        onclick="setPctSort('alpha',this)">A→Z</button>
+            <button id="pct-sort-desc"    class="sort-btn"        onclick="setPctSort('desc',this)">↓ High</button>
+            <button id="pct-sort-asc"     class="sort-btn"        onclick="setPctSort('asc',this)">↑ Low</button>
+            <div style="width:1px;height:16px;background:var(--border2);margin:0 2px;"></div>
+            <label class="chk-label" onclick="togglePctTotal(this)">
+              <span class="chk-box" id="pct-total-box" style="border-color:#8b7ec8;background:transparent;color:#8b7ec8;width:14px;height:14px;font-size:0.6rem;"></span>
+              <span class="chk-text" style="color:#8b7ec8;font-size:0.68rem;">Total</span>
+            </label>
+          </div>
+        </div>
+      </div>
+      <div class="chart-wrap"><canvas id="ch-vol-pct"></canvas></div>
+    </div>
+  </div>
+
+  <div class="charts-grid c1">
+    <div class="chart-card"><h3>Contracts vs CETIP</h3><div class="chart-wrap"><canvas id="ch-cetip"></canvas></div></div>
+  </div>
+  
+
+
+<div class="table-card"><h3>Contracts — Full Detail</h3>
+    <table><thead><tr>
+      <th>Dealership</th><th>Retail</th><th>CETIP R</th><th>Fleet</th><th>CETIP F</th><th>Used</th><th>CETIP U</th><th>Total</th><th>Total CETIP</th><th>Mkt Share</th>
+    </tr></thead><tbody id="tbl-contracts"></tbody></table>
+  </div>
+</div>
+
+<!-- PAGE: SHARE YTD -->
+<div class="page" id="page-share">
+  <div class="kpi-row c3">
+    <div class="kpi-card"><div class="kpi-lbl">Retail Share YTD</div><div class="kpi-val blue" id="k-sv">—</div><div id="m-sv"></div></div>
+    <div class="kpi-card"><div class="kpi-lbl">Used Share YTD</div><div class="kpi-val green" id="k-su">—</div><div id="m-su"></div></div>
+    <div class="kpi-card"><div class="kpi-lbl">Fleet Share YTD</div><div class="kpi-val amber" id="k-sf">—</div><div id="m-sf"></div></div>
+  </div>
+  <div class="charts-grid c1">
+    <div class="chart-card">
+      <h3 style="margin-bottom:12px">Share YTD — Retail / Fleet / Used by Dealership</h3>
+
+      <!-- FILTER BOXES -->
+      <div style="display:flex; width:100%;gap:8px;margin-bottom:12px;flex-wrap:wrap;align-items:flex-start;">
+
+        <!-- BOX 1: TARGET -->
+        <div style="background:var(--s2);border:1px solid var(--border2);border-radius:6px;padding:7px 10px;">
+          <div style="font-size:0.58rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px;">Target</div>
+          <div style="display:flex; width:100%;flex-direction:row;gap:6px;flex-wrap:wrap;">
+            <label class="chk-label" onclick="toggleShareSeries(3,this)">
+              <span class="chk-box active" style="border-color:#c0504d;background:rgba(192,80,77,0.15);color:#c0504d;width:14px;height:14px;font-size:0.6rem;">✓</span>
+              <span class="chk-text" style="color:#c0504d;font-size:0.68rem;">Retail 92%</span>
+            </label>
+            <label class="chk-label" onclick="toggleShareSeries(4,this)">
+              <span class="chk-box active" style="border-color:#c0504d;background:rgba(192,80,77,0.15);color:#c0504d;width:14px;height:14px;font-size:0.6rem;">✓</span>
+              <span class="chk-text" style="color:#c0504d;font-size:0.68rem;">Fleet 70%</span>
+            </label>
+            <label class="chk-label" onclick="toggleShareSeries(5,this)">
+              <span class="chk-box active" style="border-color:#c0504d;background:rgba(192,80,77,0.15);color:#c0504d;width:14px;height:14px;font-size:0.6rem;">✓</span>
+              <span class="chk-text" style="color:#c0504d;font-size:0.68rem;">Used 85%</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- BOX 2: SoF -->
+        <div style="background:var(--s2);border:1px solid var(--border2);border-radius:6px;padding:7px 10px;">
+          <div style="font-size:0.58rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px;">SoF</div>
+          <div style="display:flex; width:100%;flex-direction:row;gap:6px;flex-wrap:wrap;">
+            <label class="chk-label" onclick="toggleShareSeries(0,this)">
+              <span class="chk-box active" style="border-color:#5b8dee;background:rgba(91,141,238,0.15);color:#5b8dee;width:14px;height:14px;font-size:0.6rem;">✓</span>
+              <span class="chk-text" style="color:#5b8dee;font-size:0.68rem;">Retail</span>
+            </label>
+            <label class="chk-label" onclick="toggleShareSeries(1,this)">
+              <span class="chk-box active" style="border-color:#c9933a;background:rgba(201,147,58,0.15);color:#c9933a;width:14px;height:14px;font-size:0.6rem;">✓</span>
+              <span class="chk-text" style="color:#c9933a;font-size:0.68rem;">Fleet</span>
+            </label>
+            <label class="chk-label" onclick="toggleShareSeries(2,this)">
+              <span class="chk-box active" style="border-color:#4caf85;background:rgba(76,175,133,0.15);color:#4caf85;width:14px;height:14px;font-size:0.6rem;">✓</span>
+              <span class="chk-text" style="color:#4caf85;font-size:0.68rem;">Used</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- BOX 3: SORT & DISPLAY -->
+        <div style="background:var(--s2);border:1px solid var(--border2);border-radius:6px;padding:7px 10px;">
+          <div style="font-size:0.58rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px;">Sort & Display</div>
+          <div style="display:flex; width:100%;flex-direction:row;gap:6px;align-items:center;flex-wrap:wrap;">
+            <button id="sort-default" class="sort-btn active" onclick="setShareSort('default',this)">Default</button>
+            <button id="sort-alpha"   class="sort-btn"        onclick="setShareSort('alpha',this)">A→Z</button>
+            <button id="sort-desc"    class="sort-btn"        onclick="setShareSort('desc',this)">↓ High</button>
+            <button id="sort-asc"     class="sort-btn"        onclick="setShareSort('asc',this)">↑ Low</button>
+            <div style="width:1px;height:16px;background:var(--border2);margin:0 2px;"></div>
+            <label class="chk-label" onclick="toggleShareTotal(this)">
+              <span class="chk-box" id="total-chk-box" style="border-color:#8b7ec8;background:transparent;color:#8b7ec8;width:14px;height:14px;font-size:0.6rem;"></span>
+              <span class="chk-text" style="color:#8b7ec8;font-size:0.68rem;">Total</span>
+            </label>
+          </div>
+        </div>
+
+      </div>
+
+      <div class="chart-wrap tall"><canvas id="ch-share"></canvas></div>
+    </div>
+  </div>
+  <div class="table-card"><h3>Share YTD — Detailed</h3>
+    <table><thead><tr>
+      <th>Dealership</th>
+      <th>Retail Share <span style="color:var(--red)">(T:92%)</span></th>
+      <th>Fleet Share <span style="color:var(--red)">(T:70%)</span></th>
+      <th>Used Share <span style="color:var(--red)">(T:85%)</span></th>
+      <th>Mkt Share Total</th>
+    </tr></thead><tbody id="tbl-share"></tbody></table>
+  </div>
+</div>
+
+<!-- PAGE: TIERS -->
+<div class="page" id="page-tiers">
+  <div class="kpi-row c4">
+    <div class="kpi-card"><div class="kpi-lbl">Used Share Tier 1</div><div class="kpi-val blue" id="k-f1">—</div><div id="m-f1"></div></div>
+    <div class="kpi-card"><div class="kpi-lbl">Used Share Tier 2</div><div class="kpi-val green" id="k-f2">—</div><div id="m-f2"></div></div>
+    <div class="kpi-card"><div class="kpi-lbl">Used Share Tier 3</div><div class="kpi-val amber" id="k-f3">—</div><div id="m-f3"></div></div>
+    <div class="kpi-card"><div class="kpi-lbl">Used Share Total</div><div class="kpi-val purple" id="k-ft">—</div><div id="m-ft"></div></div>
+  </div>
+
+  <!-- SHARE % CHART -->
+  <div class="charts-grid c1">
+    <div class="chart-card">
+      <h3 style="margin-bottom:10px">Share % by Tier</h3>
+      <div style="display:flex; width:100%;gap:8px;margin-bottom:12px;flex-wrap:wrap;align-items:flex-start;">
+        <div style="background:var(--s2);border:1px solid var(--border2);border-radius:6px;padding:7px 10px;">
+          <div style="font-size:0.58rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px;">Target</div>
+          <div style="display:flex; width:100%;flex-direction:row;gap:6px;">
+            <label class="chk-label tss-lbl" onclick="toggleTierShareSeries(3,this)">
+              <span class="chk-box active" style="border-color:#c0504d;background:rgba(192,80,77,0.15);color:#c0504d;width:14px;height:14px;font-size:0.6rem;">✓</span>
+              <span class="chk-text" style="color:#c0504d;font-size:0.68rem;">Used 85%</span>
+            </label>
+          </div>
+        </div>
+        <div style="background:var(--s2);border:1px solid var(--border2);border-radius:6px;padding:7px 10px;">
+          <div style="font-size:0.58rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px;">SoF</div>
+          <div style="display:flex; width:100%;flex-direction:row;gap:6px;flex-wrap:wrap;">
+            <label class="chk-label tss-lbl" onclick="toggleTierShareSeries(0,this)">
+              <span class="chk-box active" style="border-color:#5b8dee;background:rgba(91,141,238,0.15);color:#5b8dee;width:14px;height:14px;font-size:0.6rem;">✓</span>
+              <span class="chk-text" style="color:#5b8dee;font-size:0.68rem;">Tier 1</span>
+            </label>
+            <label class="chk-label tss-lbl" onclick="toggleTierShareSeries(1,this)">
+              <span class="chk-box active" style="border-color:#c9933a;background:rgba(201,147,58,0.15);color:#c9933a;width:14px;height:14px;font-size:0.6rem;">✓</span>
+              <span class="chk-text" style="color:#c9933a;font-size:0.68rem;">Tier 2</span>
+            </label>
+            <label class="chk-label tss-lbl" onclick="toggleTierShareSeries(2,this)">
+              <span class="chk-box active" style="border-color:#4caf85;background:rgba(76,175,133,0.15);color:#4caf85;width:14px;height:14px;font-size:0.6rem;">✓</span>
+              <span class="chk-text" style="color:#4caf85;font-size:0.68rem;">Tier 3</span>
+            </label>
+          </div>
+        </div>
+        <div style="background:var(--s2);border:1px solid var(--border2);border-radius:6px;padding:7px 10px;">
+          <div style="font-size:0.58rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px;">Sort & Display</div>
+          <div style="display:flex; width:100%;flex-direction:row;gap:6px;align-items:center;flex-wrap:wrap;">
+            <button id="tss-sort-default" class="sort-btn active" onclick="setTierShareSort('default',this)">Default</button>
+            <button id="tss-sort-alpha"   class="sort-btn"        onclick="setTierShareSort('alpha',this)">A→Z</button>
+            <button id="tss-sort-desc"    class="sort-btn"        onclick="setTierShareSort('desc',this)">↓ High</button>
+            <button id="tss-sort-asc"     class="sort-btn"        onclick="setTierShareSort('asc',this)">↑ Low</button>
+            <div style="width:1px;height:16px;background:var(--border2);margin:0 2px;"></div>
+            <label class="chk-label" onclick="toggleTierShareTotal(this)">
+              <span class="chk-box" id="tss-total-box" style="border-color:#8b7ec8;background:transparent;color:#8b7ec8;width:14px;height:14px;font-size:0.6rem;"></span>
+              <span class="chk-text" style="color:#8b7ec8;font-size:0.68rem;">Total</span>
+            </label>
+          </div>
+        </div>
+      </div>
+      <div class="chart-wrap tall"><canvas id="ch-tier-share"></canvas></div>
+    </div>
+  </div>
+
+  <!-- VOLUME CHART -->
+  <div class="charts-grid c1">
+    <div class="chart-card">
+      <h3 style="margin-bottom:10px">Volume by Tier</h3>
+      <div style="display:flex; width:100%;gap:8px;margin-bottom:12px;flex-wrap:wrap;align-items:flex-start;">
+        <div style="background:var(--s2);border:1px solid var(--border2);border-radius:6px;padding:7px 10px;">
+          <div style="font-size:0.58rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px;">SoF</div>
+          <div style="display:flex; width:100%;flex-direction:row;gap:6px;flex-wrap:wrap;">
+            <label class="chk-label tsv-lbl" onclick="toggleTierVolSeries(0,this)">
+              <span class="chk-box active" style="border-color:#5b8dee;background:rgba(91,141,238,0.15);color:#5b8dee;width:14px;height:14px;font-size:0.6rem;">✓</span>
+              <span class="chk-text" style="color:#5b8dee;font-size:0.68rem;">Tier 1</span>
+            </label>
+            <label class="chk-label tsv-lbl" onclick="toggleTierVolSeries(1,this)">
+              <span class="chk-box active" style="border-color:#c9933a;background:rgba(201,147,58,0.15);color:#c9933a;width:14px;height:14px;font-size:0.6rem;">✓</span>
+              <span class="chk-text" style="color:#c9933a;font-size:0.68rem;">Tier 2</span>
+            </label>
+            <label class="chk-label tsv-lbl" onclick="toggleTierVolSeries(2,this)">
+              <span class="chk-box active" style="border-color:#4caf85;background:rgba(76,175,133,0.15);color:#4caf85;width:14px;height:14px;font-size:0.6rem;">✓</span>
+              <span class="chk-text" style="color:#4caf85;font-size:0.68rem;">Tier 3</span>
+            </label>
+          </div>
+        </div>
+        <div style="background:var(--s2);border:1px solid var(--border2);border-radius:6px;padding:7px 10px;">
+          <div style="font-size:0.58rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px;">Sort & Display</div>
+          <div style="display:flex; width:100%;flex-direction:row;gap:6px;align-items:center;flex-wrap:wrap;">
+            <button id="tsv-sort-default" class="sort-btn active" onclick="setTierVolSort('default',this)">Default</button>
+            <button id="tsv-sort-alpha"   class="sort-btn"        onclick="setTierVolSort('alpha',this)">A→Z</button>
+            <button id="tsv-sort-desc"    class="sort-btn"        onclick="setTierVolSort('desc',this)">↓ High</button>
+            <button id="tsv-sort-asc"     class="sort-btn"        onclick="setTierVolSort('asc',this)">↑ Low</button>
+            <div style="width:1px;height:16px;background:var(--border2);margin:0 2px;"></div>
+            <label class="chk-label" onclick="toggleTierVolTotal(this)">
+              <span class="chk-box" id="tsv-total-box" style="border-color:#8b7ec8;background:transparent;color:#8b7ec8;width:14px;height:14px;font-size:0.6rem;"></span>
+              <span class="chk-text" style="color:#8b7ec8;font-size:0.68rem;">Total</span>
+            </label>
+          </div>
+        </div>
+      </div>
+      <div class="chart-wrap"><canvas id="ch-tier-vol"></canvas></div>
+    </div>
+  </div>
+
+  <div class="table-card"><h3>Used Share by Tier — Detailed</h3>
+    <table><thead><tr>
+      <th>Dealership</th>
+      <th>T1 Vol</th><th>CETIP T1</th><th>Share T1 <span style="color:var(--red)">(T:85%)</span></th>
+      <th>T2 Vol</th><th>CETIP T2</th><th>Share T2 <span style="color:var(--red)">(T:85%)</span></th>
+      <th>T3 Vol</th><th>CETIP T3</th><th>Share T3 <span style="color:var(--red)">(T:85%)</span></th>
+      <th>Total Used</th><th>Used Share</th>
+    </tr></thead><tbody id="tbl-tiers"></tbody></table>
+  </div>
+</div>
+
+<!-- PAGE: ISR -->
+<div class="page" id="page-isr">
+  <div class="kpi-row c4">
+    <div class="kpi-card"><div class="kpi-lbl">0KM Contracts (ISR)</div><div class="kpi-val blue" id="k-okm">—</div></div>
+    <div class="kpi-card"><div class="kpi-lbl">Used Contracts (ISR)</div><div class="kpi-val green" id="k-iu">—</div></div>
+    <div class="kpi-card"><div class="kpi-lbl">Used Ratio — ISR Period</div><div class="kpi-val amber" id="k-ratio">—</div></div>
+    <div class="kpi-card"><div class="kpi-lbl">ISR %</div><div class="kpi-val purple" id="k-isr">—</div><div id="m-isr"></div></div>
+  </div>
+  <div class="charts-grid c2">
+    <div class="chart-card"><h3>ISR % by Dealership</h3><div class="chart-wrap"><canvas id="ch-isr"></canvas></div></div>
+    <div class="chart-card"><h3>Used <div class="priority-card" style="margin-bottom:14px;">
+  <div class="priority-title">Regional Priority — Action Plan & Executive Diagnosis</div>
+  <div id="priority-ranking"></div>
+</div>
+Ratio vs ISR%</h3><div class="chart-wrap"><canvas id="ch-isr-line"></canvas></div></div>
+  </div>
+  <div class="table-card"><h3>ISR — Detailed</h3>
+    <table><thead><tr>
+      <th>Dealership</th>
+      <th>ISR % <span style="color:var(--red)">(T:125%)</span></th>
+      <th>Used Ratio ISR</th><th>0KM Qty</th><th>Used Qty</th><th>Total</th><th>Status</th>
+    </tr></thead><tbody id="tbl-isr"></tbody></table>
+  </div>
+</div>
+
+<!-- PAGE: LEAKAGE -->
+<div class="page" id="page-leakage">
+  <div class="kpi-row c3">
+    <div class="kpi-card"><div class="kpi-lbl">Total Leakage Tier 1</div><div class="kpi-val red" id="k-fuga1">—</div></div>
+    <div class="kpi-card"><div class="kpi-lbl">Total Leakage Tier 2</div><div class="kpi-val red" id="k-fuga2">—</div></div>
+    <div class="kpi-card"><div class="kpi-lbl">Total Leakage Tier 3</div><div class="kpi-val red" id="k-fuga3">—</div></div>
+  </div>
+  <div class="kpi-row c3">
+    <div class="kpi-card"><div class="kpi-lbl">Avg / Month T1</div><div class="kpi-val amber" id="k-m1">—</div></div>
+    <div class="kpi-card"><div class="kpi-lbl">Avg / Month T2</div><div class="kpi-val amber" id="k-m2">—</div></div>
+    <div class="kpi-card"><div class="kpi-lbl">Avg / Month T3</div><div class="kpi-val amber" id="k-m3">—</div></div>
+  </div>
+  <div class="charts-grid c2">
+    <div class="chart-card"><h3>Leakage Volume by Dealership</h3><div class="chart-wrap tall"><canvas id="ch-leakage"></canvas></div></div>
+    <div class="chart-card"><h3>Leakage GAP % by Dealership</h3><div class="chart-wrap tall"><canvas id="ch-gap"></canvas></div></div>
+  </div>
+  <div class="table-card"><h3>Leakage — Full Detail</h3>
+    <table><thead><tr>
+      <th>Dealership</th>
+      <th>Leakage T1</th><th>Avg/Mo T1</th><th>GAP% T1</th>
+      <th>Leakage T2</th><th>Avg/Mo T2</th><th>GAP% T2</th>
+      <th>Leakage T3</th><th>Avg/Mo T3</th><th>GAP% T3</th>
+    </tr></thead><tbody id="tbl-leakage"></tbody></table>
+  </div>
+</div>
+
+<!-- PAGE: MARKET SHARE -->
+<div class="page" id="page-market">
+  <div class="kpi-row c3">
+    <div class="kpi-card"><div class="kpi-lbl">Retail Representativity</div><div class="kpi-val blue" id="k-rv">—</div></div>
+    <div class="kpi-card"><div class="kpi-lbl">Fleet Representativity</div><div class="kpi-val amber" id="k-rf">—</div></div>
+    <div class="kpi-card"><div class="kpi-lbl">Used Representativity</div><div class="kpi-val green" id="k-ru">—</div></div>
+  </div>
+  <div class="charts-grid c1">
+    <div class="chart-card"><h3>Market Share by Segment — All Dealerships</h3><div class="chart-wrap tall"><canvas id="ch-market"></canvas></div></div>
+  </div>
+  <div class="charts-grid c2">
+    <div class="chart-card"><h3>Contracts vs CETIP Representativity — Retail</h3><div class="chart-wrap"><canvas id="ch-repr-v"></canvas></div></div>
+    <div class="chart-card"><h3>Contracts vs CETIP Representativity — Used</h3><div class="chart-wrap"><canvas id="ch-repr-u"></canvas></div></div>
+  </div>
+  <div class="table-card"><h3>Market Share — Full Detail</h3>
+    <table><thead><tr>
+      <th>Dealership</th>
+      <th>Retail Vol</th><th>Repr R%</th><th>CETIP Repr R%</th><th>Share R%</th>
+      <th>Fleet Vol</th><th>Repr F%</th><th>CETIP Repr F%</th><th>Share F%</th>
+      <th>Used Vol</th><th>Repr U%</th><th>CETIP Repr U%</th><th>Share U%</th>
+    </tr></thead><tbody id="tbl-market"></tbody></table>
+  </div>
+</div>
+
+
+<div class="page" id="page-repr">
+
+  <!-- CHART 1: Repr Segmento -->
+  <div class="charts-grid c1">
+    <div class="chart-card">
+      <h3 style="margin-bottom:10px">Representatividade por Segmento — Contratos vs CETIP</h3>
+      <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;align-items:flex-start;">
+        <div style="background:var(--s2);border:1px solid var(--border2);border-radius:6px;padding:7px 10px;">
+          <div style="font-size:0.58rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px;">SoF</div>
+          <div style="display:flex;flex-direction:row;gap:6px;flex-wrap:wrap;">
+            <label class="chk-label rs-lbl" onclick="toggleReprSeg(0,this)">
+              <span class="chk-box active" style="border-color:#5b8dee;background:rgba(91,141,238,0.15);color:#5b8dee;width:14px;height:14px;font-size:0.6rem;">✓</span>
+              <span class="chk-text" style="color:#5b8dee;font-size:0.68rem;">Retail</span>
+            </label>
+            <label class="chk-label rs-lbl" onclick="toggleReprSeg(1,this)">
+              <span class="chk-box active" style="border-color:#c9933a;background:rgba(201,147,58,0.15);color:#c9933a;width:14px;height:14px;font-size:0.6rem;">✓</span>
+              <span class="chk-text" style="color:#c9933a;font-size:0.68rem;">Fleet</span>
+            </label>
+            <label class="chk-label rs-lbl" onclick="toggleReprSeg(2,this)">
+              <span class="chk-box active" style="border-color:#4caf85;background:rgba(76,175,133,0.15);color:#4caf85;width:14px;height:14px;font-size:0.6rem;">✓</span>
+              <span class="chk-text" style="color:#4caf85;font-size:0.68rem;">Used</span>
+            </label>
+          </div>
+        </div>
+<script>
+// ═══════════════════════════════════════════════
+//  GOALS
+// ═══════════════════════════════════════════════
+const GOALS = { retail:92, used:85, fleet:70, isr:125, tier:85 };
+const C = { blue:'#5b8dee', green:'#4caf85', amber:'#c9933a', red:'#c0504d', purple:'#8b7ec8' };
+
+const charts = {};
+let DB = {}, DNS = [], selectedDNs = [];
+let shareSort = 'default';
+let showShareTotal = false;
+let volSort = 'default';
+let showVolTotal = false;
+let pctSort = 'default';
+let showPctTotal = false;
+let tierShareSort = 'default';
+let showTierShareTotal = false;
+let tierVolSort = 'default';
+let showTierVolTotal = false;
+
+// ═══════════════════════════════════════════════
+//  PARSER — handles tab-separated, Brazilian locale
+// ═══════════════════════════════════════════════
+function parseTSV(text) {
+  const lines = text.trim().split('\n').filter(l => l.trim());
+  const headers = lines[0].split('\t').map(h => h.trim().replace(/\r/g,''));
+  const rows = [];
+  for (let i = 1; i < lines.length; i++) {
+    const vals = lines[i].split('\t').map(v => v.trim().replace(/\r/g,''));
+    const obj = {};
+    headers.forEach((h, idx) => { obj[h] = vals[idx] || ''; });
+    rows.push(obj);
+  }
+  return { headers, rows };
+}
+
+function p(str) {
+  // Parse percentage: "97,73%" → 97.73
+  if (!str || str === '#DIV/0!' || str === '#VALUE!' || str === '') return 0;
+  return parseFloat(str.replace('%','').replace(',','.')) || 0;
+}
+function n(str) {
+  // Parse number: "1.234" → 1234 OR "1,5" → 1.5
+  if (!str || str === '' || str === '#DIV/0!') return 0;
+  const s = str.trim();
+  // If has both dot and comma, Brazilian format: 1.234,56
+  if (s.includes('.') && s.includes(',')) {
+    return parseFloat(s.replace(/\./g,'').replace(',','.')) || 0;
+  }
+  // Only comma → decimal separator: 1,5 → 1.5
+  if (s.includes(',') && !s.includes('.')) {
+    return parseFloat(s.replace(',','.')) || 0;
+  }
+  return parseFloat(s) || 0;
+}
+
+// ═══════════════════════════════════════════════
+//  PROCESS DATA
+// ═══════════════════════════════════════════════
+function processData(rawText) {
+  const text = rawText || document.getElementById('pasteArea').value;
+  if (!text || text.trim().length < 10) {
+    showErr('Please paste your data first.');
+    return;
+  }
+
+  try {
+    const { rows } = parseTSV(text);
+    DB = {}; DNS = [];
+
+    rows.forEach(r => {
+      const dn = (r['DN'] || '').trim();
+      if (!dn) return;
+
+      const d = {
+        dn,
+        varejo:    n(r['QTD CONTRATO VAREJO']),
+        cetipV:    n(r['CETIP VAREJO']),
+        shareV:    p(r['SHARE VAREJO YTD']),
+        reprV:     p(r['REPRESENTATIVIDADE CONTRATOS VAREJO']),
+        reprCetipV:p(r['REPRESENTATIVIDADE CETIP VAREJO']),
+        fleet:     n(r['QTD CONTRATO FLEET']),
+        cetipF:    n(r['CETIP FLEET']),
+        shareF:    p(r['SHARE YTD FLEET']),
+        reprF:     p(r['REPRESENTATIVIDADE CONTRATOS FLEET']),
+        reprCetipF:p(r['REPRESENTATIVIDADE CETIP FLEET']),
+        semi1:     n(r['QTD CONTRATO SEMI 1']),
+        cetipS1:   n(r['CETIP SEMI 1']),
+        shareS1:   p(r['SHARE SEMI 1 YTD']),
+        semi2:     n(r['QTD CONTRATO SEMI 2']),
+        cetipS2:   n(r['CETIP SEMI 2']),
+        shareS2:   p(r['SHARE YTD SEMI 2']),
+        semi3:     n(r['QTD CONTRATO SEMI 3']),
+        cetipS3:   n(r['CETIP SEMI 3']),
+        shareS3:   p(r['SHARE YTD SEMI 3']),
+        usado:     n(r['QUANTIDADE CONTRATOS USADOS TOTAL']),
+        cetipU:    n(r['QUANTIDADE CETIP USADOS TOTAL']),
+        shareU:    p(r['SHARE YTD USADOS TOTAL']),
+        reprU:     p(r['REPRESENTATIVIDADE CONTRATOS USADOS TOTAL']),
+        reprCetipU:p(r['REPRESENTATIVIDADE CETIP USADOS TOTAL']),
+        fuga1:     n(r['FUGAS SEMI 1']),
+        fuga1m:    n(r['FUGAS SEMI 1 MÉDIA MÊS']),
+        gap1:      p(r['GAP % FUGAS SEMI 1']),
+        fuga2:     n(r['FUGAS SEMI 2']),
+        fuga2m:    n(r['FUGAS SEMI 2 MÉDIA MÊS']),
+        gap2:      p(r['GAP % FUGAS SEMI 2']),
+        fuga3:     n(r['FUGAS SEMI 3']),
+        fuga3m:    n(r['FUGAS SEMI 3 MÉDIA MÊS']),
+        gap3:      p(r['GAP % FUGAS SEMI 3']),
+        ratioUsado:p(r['RATIO USADO POR DN']),
+        ratioIsr:  p(r['RATIO USADOS PERÍODO ISR']),
+        total:     n(r['TOTAL DE CONTRATOS']),
+        totalCetip:n(r['TOTAL DE CETIP']),
+        mktShare:  p(r['MKT SHARE TOTAL']),
+        isr:       n(r['ISR']),
+        isrUsado:  n(r['TOTAL DE CONTRATOS USADOS raio x']),
+        isrOkm:    n(r['TOTAL CONTRATOS 0KM raio x']),
+      };
+
+      if (dn === 'TOTAL') { DB['TOTAL'] = d; }
+      else { DNS.push(dn); DB[dn] = d; }
+    });
+
+    if (DNS.length === 0) { showErr('No dealership rows found. Check your data format.'); return; }
+
+    hideErr();
+    buildFilterButtons();
+    selectedDNs = [];
+    document.getElementById('btn-all').classList.add('active');
+    document.querySelectorAll('#dnButtons .dn-btn').forEach(b => b.classList.remove('active'));
+
+    const now = new Date().toLocaleTimeString();
+    document.getElementById('syncDot').style.background = 'var(--green)';
+    document.getElementById('syncText').textContent = `Last updated: ${now}`;
+    document.getElementById('syncCount').textContent = `${DNS.length} dealerships · ${Object.keys(DB['TOTAL']||{}).length} metrics`;
+
+    // Close panel
+    document.getElementById('updatePanel').classList.remove('open');
+    document.getElementById('pasteArea').value = '';
+
+    refresh();
+  } catch(e) {
+    showErr('Parse error: ' + e.message);
+    console.error(e);
+  }
+}
+
+function showErr(msg) {
+  const el = document.getElementById('updateErr');
+  el.textContent = msg; el.style.display = 'block';
+}
+function hideErr() {
+  document.getElementById('updateErr').style.display = 'none';
+}
+function toggleUpdatePanel() {
+  document.getElementById('updatePanel').classList.toggle('open');
+}
+
+// ═══════════════════════════════════════════════
+//  FILTER
+// ═══════════════════════════════════════════════
+function buildFilterButtons() {
+  const c = document.getElementById('dnButtons');
+  c.innerHTML = '';
+  DNS.forEach(dn => {
+    const b = document.createElement('button');
+    b.className = 'dn-btn';
+    b.textContent = dn;
+    b.onclick = () => toggleDN(dn, b);
+    c.appendChild(b);
+  });
+}
+function toggleAll() {
+  selectedDNs = [];
+  document.querySelectorAll('.dn-btn:not(.all)').forEach(b => b.classList.remove('active'));
+  document.getElementById('btn-all').classList.add('active');
+  refresh();
+}
+function toggleDN(dn, btn) {
+  document.getElementById('btn-all').classList.remove('active');
+  const idx = selectedDNs.indexOf(dn);
+  if (idx === -1) { selectedDNs.push(dn); btn.classList.add('active'); }
+  else { selectedDNs.splice(idx,1); btn.classList.remove('active'); }
+  if (!selectedDNs.length) document.getElementById('btn-all').classList.add('active');
+  refresh();
+}
+function vis() { return selectedDNs.length ? selectedDNs : DNS; }
+
+// ═══════════════════════════════════════════════
+//  HELPERS
+// ═══════════════════════════════════════════════
+function setMeta(id, val, goal) {
+  const el = document.getElementById(id); if (!el) return;
+  const ok = val >= goal;
+  el.innerHTML = `<div class="kpi-meta ${ok?'ok':'miss'}">${ok?'✅':'⚠️'} Target ${goal}% — ${ok?'Achieved':'Below'}</div>`;
+}
+function bdg(v, goal) {
+  const ok = v >= goal;
+  return `<span class="badge ${ok?'badge-green':'badge-amber'}">${v.toFixed(2)}% ${ok?'✅':'⚠️'}</span>`;
+}
+function aggSum(k) { return vis().reduce((s,d)=>s+(DB[d]?.[k]||0),0); }
+function aggAvg(k) { const l=vis(); return l.reduce((s,d)=>s+(DB[d]?.[k]||0),0)/(l.length||1); }
+function get(k)    { return vis().map(d=>DB[d]?.[k]||0); }
+function barBg(c)  { return vis().map(()=>c+'cc'); }
+function ptC(c)    { return vis().map(()=>c); }
+function goalDS(label, val, n, yID) {
+  const d = { label, data:Array(n).fill(val), type:'line', borderColor:C.red,
+    borderWidth:1.5, borderDash:[5,4], pointRadius:0, fill:false, tension:0, order:0 };
+  if (yID) d.yAxisID = yID; return d;
+}
+function mkChart(id, cfg) {
+  if (charts[id]) charts[id].destroy();
+  const ctx = document.getElementById(id);
+  if (ctx) charts[id] = new Chart(ctx, cfg);
+}
+
+Chart.defaults.color = '#606060';
+Chart.defaults.borderColor = '#2a2a2a';
+Chart.defaults.font.family = 'Inter';
+Chart.defaults.font.size = 11;
+
+
+
+function calculateStrategicFocus() {
+  if (!DB['TOTAL']) return;
+
+  const t = DB['TOTAL'];
+
+  const perfRetail = (t.shareV || 0) / 92;
+  const perfUsed = (t.shareU || 0) / 85;
+  const perfFleet = (t.shareF || 0) / 70;
+
+  const weighted = [
+    {name:'Retail', score: perfRetail * (t.varejo || 0)},
+    {name:'Used', score: perfUsed * (t.usado || 0)},
+    {name:'Fleet', score: perfFleet * (t.fleet || 0)}
+  ];
+
+  weighted.sort((a,b)=>a.score-b.score);
+
+  const weakest = weighted[0];
+
+  const strategicEl = document.querySelectorAll('.exec-badge .val')[0];
+  if(strategicEl){
+    strategicEl.textContent = weakest.name + ' Opportunity';
+  }
+}
+
+
+
+function calculateSafetyMargin() {
+  if (!DB['TOTAL']) return;
+
+  const t = DB['TOTAL'];
+
+  const segments = [
+    {
+      name:'Retail',
+      contracts:t.varejo || 0,
+      cetip:t.cetipV || 0,
+      target:0.92,
+      color:'#5b8dee'
+    },
+    {
+      name:'Fleet',
+      contracts:t.fleet || 0,
+      cetip:t.cetipF || 0,
+      target:0.70,
+      color:'#c9933a'
+    },
+    {
+      name:'Used',
+      contracts:t.usado || 0,
+      cetip:t.cetipU || 0,
+      target:0.85,
+      color:'#4caf85'
+    }
+  ];
+
+  const results = segments.map(s => {
+    const required = Math.ceil(s.cetip * s.target);
+    const margin = s.contracts - required;
+
+    return {
+      ...s,
+      required,
+      margin
+    };
+  });
+
+  const minMarginObj = results.sort((a,b)=>a.margin-b.margin)[0];
+
+  const grid = document.getElementById('safety-margin-grid');
+
+  if(grid){
+    grid.innerHTML = results.map(r => `
+      <div style="
+        background:rgba(255,255,255,.03);
+        border:1px solid rgba(255,255,255,.08);
+        border-radius:12px;
+        padding:22px; min-height:220px; display:flex; width:100%; flex-direction:column; justify-content:space-between;
+      ">
+        <div style="
+          font-size:.72rem;
+          text-transform:uppercase;
+          color:#94a3b8;
+          margin-bottom:10px;
+          letter-spacing:.08em;
+        ">
+          ${r.name} Safety Margin
+        </div>
+
+        <div style="
+          font-size:1.8rem;
+          font-weight:700;
+          color:${r.color};
+          margin-bottom:10px;
+        ">
+          +${r.margin}
+        </div>
+
+        <div style="
+          font-size:.76rem;
+          color:#cbd5e1;
+          line-height:1.55;
+        ">
+          ${r.contracts} contracts achieved from ${r.cetip} CETIP opportunities.
+          Target requires minimum ${r.required} contracts.
+        </div>
+      </div>
+    `).join('');
+  }
+
+  window.__safetySegment = minMarginObj.name;
+  window.__safetyValue = minMarginObj.margin;
+}
+
+
+
+
+
+function buildExecutiveDiagnosis() {
+  if (!DB['TOTAL']) return;
+
+  const t = DB['TOTAL'];
+
+  const retailGap = (t.shareV || 0) - 92;
+  const usedGap = (t.shareU || 0) - 85;
+  const fleetGap = (t.shareF || 0) - 70;
+
+  const retailMargin = (t.varejo || 0) - Math.ceil((t.cetipV || 0) * 0.92);
+  const usedMargin = (t.usado || 0) - Math.ceil((t.cetipU || 0) * 0.85);
+  const fleetMargin = (t.fleet || 0) - Math.ceil((t.cetipF || 0) * 0.70);
+
+  const minMargin = Math.min(retailMargin, usedMargin, fleetMargin);
+
+  let safetyAnalysis = '';
+
+  if(minMargin <= 2){
+    safetyAnalysis = `Regional performance remains above target across all segments. Fleet currently operates with the lowest stability buffer, maintaining only ${window.__safetyValue || 0} contracts above the minimum target requirement.`;
+  } else if(minMargin <= 8){
+    safetyAnalysis = 'Regional targets remain healthy but require operational consistency to sustain current performance.';
+  } else {
+    safetyAnalysis = 'Regional operation maintains comfortable margin above targets with lower short-term risk.';
+  }
+
+  const diagnosis = [
+    {
+      title:'Strategic Focus',
+      text:`Fleet remains the largest commercial upside. Current share (${(t.shareF||0).toFixed(1)}%) is only ${(fleetGap).toFixed(1)}pp above target, while Retail and Used maintain stronger performance buffers.`
+    },
+    {
+      title:'Network Risk',
+      text:'Used production and ISR performance remain concentrated in a few key dealerships, increasing regional dependency risk.'
+    },
+    {
+      title:'Safety Margin',
+      text:safetyAnalysis
+    }
+  ];
+
+  const el = document.getElementById('executive-diagnosis');
+
+  if(el){
+    el.innerHTML = diagnosis.map(d => `
+      <div style="
+        background:rgba(255,255,255,.03);
+        border:1px solid rgba(255,255,255,.08);
+        border-radius:10px;
+        padding:14px;
+      ">
+        <div style="
+          font-size:.68rem;
+          text-transform:uppercase;
+          color:#94a3b8;
+          margin-bottom:8px;
+          letter-spacing:.08em;
+          font-weight:700;
+        ">${d.title}</div>
+
+        <div style="
+          font-size:.78rem;
+          line-height:1.6;
+          color:#cbd5e1;
+        ">${d.text}</div>
+      </div>
+    `).join('');
+  }
+}
+
+function buildPriorityRanking() {
+  const el = document.getElementById('priority-ranking');
+  if (!el || !DB || !DB['TOTAL']) return;
+
+  const avgFleet = DB['TOTAL'].shareF || 0;
+
+  const ranking = vis().map(dn => {
+    const d = DB[dn];
+    const fleetGap = Math.max(0, avgFleet - (d.shareF || 0));
+    const usedGap = Math.max(0, 85 - (d.shareU || 0));
+    const score = ((fleetGap * (d.fleet || 0)) + (usedGap * (d.usado || 0) * 0.5));
+
+    let level = 'Low';
+    if(score > 1000) level = 'Critical';
+    else if(score > 300) level = 'High';
+    else if(score > 100) level = 'Medium';
+
+    
+    let analysis = '';
+
+    if(fleetGap > 15){
+      analysis += `Fleet share significantly below regional average (${(d.shareF||0).toFixed(1)}% vs ${avgFleet.toFixed(1)}%). `;
+    } else if(fleetGap > 5){
+      analysis += `Fleet performance below regional benchmark. `;
+    }
+
+    if((d.fleet||0) > 20){
+      analysis += `High fleet volume increases regional impact. `;
+    }
+
+    if(usedGap > 10){
+      analysis += `Used financing share below target creates additional upside. `;
+    }
+
+    if(score < 100){
+      analysis += `Current operation has lower short-term urgency.`;
+    }
+
+    return { dn, score, level, analysis };
+
+  }).sort((a,b)=>b.score-a.score).slice(0,5);
+
+  el.innerHTML = ranking.map((r,i)=>`
+    <div class="priority-item">
+      <div style="max-width:85%">
+        <div class="priority-name">${i+1}. ${r.dn}</div>
+        <div class="priority-level">${r.level} priority</div>
+        <div style="font-size:.72rem;color:#94a3b8;margin-top:4px;line-height:1.45">
+          ${r.analysis}
+        </div>
+      </div>
+      <div class="priority-score">${r.score.toFixed(0)}</div>
+    </div>
+  `).join('');
+}
+
+
+// ═══════════════════════════════════════════════
+//  REFRESH
+// ═══════════════════════════════════════════════
+function refresh() {
+  if (!DNS.length) return;
+  const vDNs = vis(), n = vDNs.length;
+  const T = DB['TOTAL'] || {};
+
+  // KPIs — use TOTAL when all selected, else aggregate
+  const isAll = !selectedDNs.length;
+  const kv = isAll ? T.varejo : aggSum('varejo');
+  const kf = isAll ? T.fleet  : aggSum('fleet');
+  const ku = isAll ? T.usado  : aggSum('usado');
+  const kt = isAll ? T.total  : aggSum('total');
+  const kcv = isAll ? T.cetipV : aggSum('cetipV');
+  const kcf = isAll ? T.cetipF : aggSum('cetipF');
+  const kcu = isAll ? T.cetipU : aggSum('cetipU');
+  const kct = isAll ? T.totalCetip : aggSum('totalCetip');
+  const sv = isAll ? T.shareV : aggAvg('shareV');
+  const su = isAll ? T.shareU : aggAvg('shareU');
+  const sf = isAll ? T.shareF : aggAvg('shareF');
+  const f1 = isAll ? T.shareS1 : aggAvg('shareS1');
+  const f2 = isAll ? T.shareS2 : aggAvg('shareS2');
+  const f3 = isAll ? T.shareS3 : aggAvg('shareS3');
+  const isr = isAll ? T.isr : aggAvg('isr');
+  const ratio = isAll ? T.ratioIsr : aggAvg('ratioIsr');
+  const okm = isAll ? T.isrOkm : aggSum('isrOkm');
+  const iu  = isAll ? T.isrUsado : aggSum('isrUsado');
+  const fg1 = isAll ? T.fuga1 : aggSum('fuga1');
+  const fg2 = isAll ? T.fuga2 : aggSum('fuga2');
+  const fg3 = isAll ? T.fuga3 : aggSum('fuga3');
+  const m1  = isAll ? T.fuga1m : aggSum('fuga1m');
+  const m2  = isAll ? T.fuga2m : aggSum('fuga2m');
+  const m3  = isAll ? T.fuga3m : aggSum('fuga3m');
+
+  // Set KPIs
+  const s = (id,v) => { const e=document.getElementById(id); if(e) e.textContent=v; };
+  s('k-varejo',kv); s('k-fleet',kf); s('k-usado',ku); s('k-total',kt);
+  s('k-cv',kcv); s('k-cf',kcf); s('k-cu',kcu); s('k-ct',kct);
+  s('k-sv',sv.toFixed(2)+'%'); s('k-su',su.toFixed(2)+'%'); s('k-sf',sf.toFixed(2)+'%');
+  setMeta('m-sv',sv,GOALS.retail); setMeta('m-su',su,GOALS.used); setMeta('m-sf',sf,GOALS.fleet);
+  s('k-f1',f1.toFixed(2)+'%'); s('k-f2',f2.toFixed(2)+'%'); s('k-f3',f3.toFixed(2)+'%'); s('k-ft',su.toFixed(2)+'%');
+  setMeta('m-f1',f1,GOALS.tier); setMeta('m-f2',f2,GOALS.tier); setMeta('m-f3',f3,GOALS.tier); setMeta('m-ft',su,GOALS.tier);
+  s('k-okm',okm); s('k-iu',iu); s('k-ratio',ratio.toFixed(2)+'%'); s('k-isr',isr.toFixed(2)+'%');
+  setMeta('m-isr',isr,GOALS.isr);
+  s('k-fuga1',fg1); s('k-fuga2',fg2); s('k-fuga3',fg3);
+  s('k-m1',m1.toFixed(2)); s('k-m2',m2.toFixed(2)); s('k-m3',m3.toFixed(2));
+  s('k-rv',aggAvg('reprV').toFixed(2)+'%'); s('k-rf',aggAvg('reprF').toFixed(2)+'%'); s('k-ru',aggAvg('reprU').toFixed(2)+'%');
+
+  buildExecutiveDiagnosis();
+  calculateStrategicFocus();
+  calculateSafetyMargin();
+  buildPriorityRanking();
+  buildCharts(vDNs, n);
+  buildTables(vDNs);
+}
+
+// ═══════════════════════════════════════════════
+//  CHARTS
+// ═══════════════════════════════════════════════
+function buildCharts(vDNs, n) {
+  const bds = (k,lbl,col) => ({ label:lbl, data:get(k), backgroundColor:barBg(col), borderRadius:3, order:1 });
+
+  // ── VOL CHART with sort & total
+  const volMeta = [0,1,2].map(i => charts['ch-vol']?.getDatasetMeta(i));
+  const volSofKeys = ['varejo','fleet','usado'];
+  const firstVisVol = volSofKeys.find((_,i) => !volMeta[i]?.hidden) || 'varejo';
+  let volLabels = [...vDNs];
+  if (showVolTotal && DB['TOTAL']) volLabels.push('TOTAL');
+  if (volSort === 'alpha') volLabels.sort((a,b) => a.localeCompare(b));
+  else if (volSort === 'desc') volLabels.sort((a,b) => (DB[b]?.[firstVisVol]||0)-(DB[a]?.[firstVisVol]||0));
+  else if (volSort === 'asc')  volLabels.sort((a,b) => (DB[a]?.[firstVisVol]||0)-(DB[b]?.[firstVisVol]||0));
+  const vget = k => volLabels.map(d => DB[d]?.[k]||0);
+  mkChart('ch-vol', { type:'bar', data:{ labels:volLabels, datasets:[
+    { label:'Retail', data:vget('varejo'), backgroundColor:C.blue+'cc',  borderRadius:3, order:1 },
+    { label:'Fleet',  data:vget('fleet'),  backgroundColor:C.amber+'cc', borderRadius:3, order:1 },
+    { label:'Used',   data:vget('usado'),  backgroundColor:C.green+'cc', borderRadius:3, order:1 },
+  ]}, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{position:'top'}},
+    scales:{ x:{stacked:true,ticks:{maxRotation:30,font:{size:10}}}, y:{stacked:true} } }
+  });
+  document.querySelectorAll('.cv-lbl').forEach(l => { l.classList.add('active'); l.querySelector('.chk-box').classList.add('active'); });
+
+  // ── MIX % CHART with sort & total
+  const pctMeta = [0,1,2].map(i => charts['ch-vol-pct']?.getDatasetMeta(i));
+  const pctSofKeys = ['varejo','fleet','usado'];
+  const firstVisPct = pctSofKeys.find((_,i) => !pctMeta[i]?.hidden) || 'varejo';
+  let pctLabels = [...vDNs];
+  if (showPctTotal && DB['TOTAL']) pctLabels.push('TOTAL');
+  if (pctSort === 'alpha') pctLabels.sort((a,b) => a.localeCompare(b));
+  else if (pctSort === 'desc') pctLabels.sort((a,b) => (DB[b]?.[firstVisPct]||0)-(DB[a]?.[firstVisPct]||0));
+  else if (pctSort === 'asc')  pctLabels.sort((a,b) => (DB[a]?.[firstVisPct]||0)-(DB[b]?.[firstVisPct]||0));
+  const mixPct = (key, labels) => labels.map(d => {
+    const tot = (DB[d]?.varejo||0)+(DB[d]?.fleet||0)+(DB[d]?.usado||0);
+    return tot > 0 ? +((DB[d]?.[key]||0)/tot*100).toFixed(2) : 0;
+  });
+  mkChart('ch-vol-pct', { type:'bar', data:{ labels:pctLabels, datasets:[
+    { label:'Retail %', data:mixPct('varejo',pctLabels), backgroundColor:C.blue+'cc',  borderRadius:3, order:1 },
+    { label:'Fleet %',  data:mixPct('fleet', pctLabels), backgroundColor:C.amber+'cc', borderRadius:3, order:1 },
+    { label:'Used %',   data:mixPct('usado', pctLabels), backgroundColor:C.green+'cc', borderRadius:3, order:1 },
+  ]}, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{position:'top'}},
+    scales:{ x:{stacked:true,ticks:{maxRotation:30,font:{size:10}}}, y:{stacked:true,max:100,ticks:{callback:v=>v+'%'}} } }
+  });
+  document.querySelectorAll('.cp-lbl').forEach(l => { l.classList.add('active'); l.querySelector('.chk-box').classList.add('active'); });
+
+  mkChart('ch-cetip', { type:'bar', data:{ labels:vDNs, datasets:[
+    bds('total','Contracts',C.blue), bds('totalCetip','CETIP',C.green),
+  ]}, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{position:'top'}},
+    scales:{ x:{ticks:{maxRotation:30,font:{size:10}}}, y:{} } }
+  });
+
+  // Build sorted label list for share chart
+  let shareLabels = [...vDNs];
+  if (showShareTotal && DB['TOTAL']) shareLabels.push('TOTAL');
+
+  // Get the first visible SoF key for sort
+  const sofKeys = ['shareV','shareF','shareU'];
+  const sofMeta = [0,1,2].map(i => charts['ch-share']?.getDatasetMeta(i));
+  const firstVisibleSof = sofKeys.find((_,i) => !sofMeta[i]?.hidden) || 'shareV';
+
+  if (shareSort === 'alpha') {
+    shareLabels.sort((a,b) => a.localeCompare(b));
+  } else if (shareSort === 'desc') {
+    shareLabels.sort((a,b) => (DB[b]?.[firstVisibleSof]||0) - (DB[a]?.[firstVisibleSof]||0));
+  } else if (shareSort === 'asc') {
+    shareLabels.sort((a,b) => (DB[a]?.[firstVisibleSof]||0) - (DB[b]?.[firstVisibleSof]||0));
+  }
+
+  const sn = shareLabels.length;
+  const sget = k => shareLabels.map(d => DB[d]?.[k] || 0);
+  const totalBarColor = d => d === 'TOTAL' ? C.purple+'cc' : C.blue+'cc';
+  const totalABarColor = d => d === 'TOTAL' ? C.purple+'cc' : C.amber+'cc';
+  const totalGBarColor = d => d === 'TOTAL' ? C.purple+'cc' : C.green+'cc';
+
+  // Custom plugin: show value inside bar only for share chart
+  const shareLabelPlugin = {
+    id: 'shareBarlabels',
+    afterDatasetsDraw(chart) {
+      if (chart.canvas.id !== 'ch-share') return;
+      const ctx = chart.ctx;
+      chart.data.datasets.forEach((ds, i) => {
+        if (ds.type === 'line') return;
+        const meta = chart.getDatasetMeta(i);
+        if (meta.hidden) return;
+        meta.data.forEach(bar => {
+          const val = bar.$context.parsed.y;
+          if (!val || val <= 0) return;
+          const { x, y, width, height } = bar.getProps(['x','y','width','height'], true);
+          if (height < 14) return;
+          ctx.save();
+          ctx.fillStyle = 'rgba(255,255,255,0.92)';
+          ctx.font = '600 10px Inter, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(val.toFixed(1) + '%', x, y + height / 2);
+          ctx.restore();
+        });
+      });
+    }
+  };
+
+  mkChart('ch-share', { type:'bar', data:{ labels:shareLabels, datasets:[
+    { label:'Retail Share', data:sget('shareV'), backgroundColor:shareLabels.map(d=>d==='TOTAL'?C.purple+'cc':C.blue+'cc'), borderRadius:3, order:1 },
+    { label:'Fleet Share',  data:sget('shareF'), backgroundColor:shareLabels.map(d=>d==='TOTAL'?C.purple+'aa':C.amber+'cc'), borderRadius:3, order:1 },
+    { label:'Used Share',   data:sget('shareU'), backgroundColor:shareLabels.map(d=>d==='TOTAL'?C.purple+'88':C.green+'cc'), borderRadius:3, order:1 },
+    goalDS('Target Retail 92%',GOALS.retail,sn), goalDS('Target Fleet 70%',GOALS.fleet,sn), goalDS('Target Used 85%',GOALS.used,sn),
+  ]}, options:{ responsive:true, maintainAspectRatio:false,
+    plugins:{
+      legend:{
+        position:'top',
+        labels:{
+          filter: (legendItem) => {
+            const meta = charts['ch-share']?.getDatasetMeta(legendItem.datasetIndex);
+            return !meta?.hidden;
+          }
+        }
+      }
+    },
+    scales:{ x:{ticks:{maxRotation:30,font:{size:10}}}, y:{ticks:{callback:v=>v+'%'}} }
+  }, plugins:[shareLabelPlugin] });
+  resetShareFilterUI();
+
+  // ── TIER SHARE CHART
+  const tssMeta = [0,1,2].map(i => charts['ch-tier-share']?.getDatasetMeta(i));
+  const tssKeys = ['shareS1','shareS2','shareS3'];
+  const firstVisTss = tssKeys.find((_,i) => !tssMeta[i]?.hidden) || 'shareS1';
+  let tssLabels = [...vDNs];
+  if (showTierShareTotal && DB['TOTAL']) tssLabels.push('TOTAL');
+  if (tierShareSort === 'alpha') tssLabels.sort((a,b) => a.localeCompare(b));
+  else if (tierShareSort === 'desc') tssLabels.sort((a,b) => (DB[b]?.[firstVisTss]||0)-(DB[a]?.[firstVisTss]||0));
+  else if (tierShareSort === 'asc')  tssLabels.sort((a,b) => (DB[a]?.[firstVisTss]||0)-(DB[b]?.[firstVisTss]||0));
+  const tssget = k => tssLabels.map(d => DB[d]?.[k]||0);
+
+  // value-inside-bar plugin for tier share
+  const tierShareLabelPlugin = {
+    id: 'tierShareLabels',
+    afterDatasetsDraw(chart) {
+      if (chart.canvas.id !== 'ch-tier-share') return;
+      const ctx = chart.ctx;
+      chart.data.datasets.forEach((ds, i) => {
+        if (ds.type === 'line') return;
+        const meta = chart.getDatasetMeta(i);
+        if (meta.hidden) return;
+        meta.data.forEach(bar => {
+          const val = bar.$context.parsed.y;
+          if (!val || val <= 0) return;
+          const { x, y, width, height } = bar.getProps(['x','y','width','height'], true);
+          if (height < 14) return;
+          ctx.save();
+          ctx.fillStyle = 'rgba(255,255,255,0.92)';
+          ctx.font = '600 10px Inter, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(val.toFixed(1)+'%', x, y + height/2);
+          ctx.restore();
+        });
+      });
+    }
+  };
+
+  mkChart('ch-tier-share', { type:'bar', data:{ labels:tssLabels, datasets:[
+    { label:'Tier 1', data:tssget('shareS1'), backgroundColor:C.blue+'cc',  borderRadius:3, order:1 },
+    { label:'Tier 2', data:tssget('shareS2'), backgroundColor:C.amber+'cc', borderRadius:3, order:1 },
+    { label:'Tier 3', data:tssget('shareS3'), backgroundColor:C.green+'cc', borderRadius:3, order:1 },
+    goalDS('Target 85%', GOALS.tier, tssLabels.length),
+  ]}, options:{ responsive:true, maintainAspectRatio:false,
+    plugins:{
+      legend:{
+        position:'top',
+        labels:{ filter: (li) => !charts['ch-tier-share']?.getDatasetMeta(li.datasetIndex)?.hidden }
+      }
+    },
+    scales:{ x:{ticks:{maxRotation:30,font:{size:10}}}, y:{ticks:{callback:v=>v+'%'}} }
+  }, plugins:[tierShareLabelPlugin] });
+  document.querySelectorAll('.tss-lbl').forEach(l => { l.classList.add('active'); l.querySelector('.chk-box').classList.add('active'); });
+
+  // ── TIER VOL CHART
+  const tsvMeta = [0,1,2].map(i => charts['ch-tier-vol']?.getDatasetMeta(i));
+  const tsvKeys = ['semi1','semi2','semi3'];
+  const firstVisTsv = tsvKeys.find((_,i) => !tsvMeta[i]?.hidden) || 'semi1';
+  let tsvLabels = [...vDNs];
+  if (showTierVolTotal && DB['TOTAL']) tsvLabels.push('TOTAL');
+  if (tierVolSort === 'alpha') tsvLabels.sort((a,b) => a.localeCompare(b));
+  else if (tierVolSort === 'desc') tsvLabels.sort((a,b) => (DB[b]?.[firstVisTsv]||0)-(DB[a]?.[firstVisTsv]||0));
+  else if (tierVolSort === 'asc')  tsvLabels.sort((a,b) => (DB[a]?.[firstVisTsv]||0)-(DB[b]?.[firstVisTsv]||0));
+  const tsvget = k => tsvLabels.map(d => DB[d]?.[k]||0);
+
+  mkChart('ch-tier-vol', { type:'bar', data:{ labels:tsvLabels, datasets:[
+    { label:'Tier 1', data:tsvget('semi1'), backgroundColor:C.blue+'cc',  borderRadius:3, order:1 },
+    { label:'Tier 2', data:tsvget('semi2'), backgroundColor:C.amber+'cc', borderRadius:3, order:1 },
+    { label:'Tier 3', data:tsvget('semi3'), backgroundColor:C.green+'cc', borderRadius:3, order:1 },
+  ]}, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{position:'top'}},
+    scales:{ x:{stacked:false, ticks:{maxRotation:30,font:{size:10}}}, y:{} },
+    animation:{
+      onComplete() {
+        const chart = this;
+        const ctx = chart.ctx;
+        chart.data.datasets.forEach((ds, i) => {
+          const meta = chart.getDatasetMeta(i);
+          if (meta.hidden) return;
+          meta.data.forEach(bar => {
+            const val = bar.$context?.parsed?.y;
+            if (!val || val <= 0) return;
+            const { x, y, width, height } = bar.getProps(['x','y','width','height'], true);
+            if (height < 14) return;
+            ctx.save();
+            ctx.fillStyle = 'rgba(255,255,255,0.92)';
+            ctx.font = '600 10px Inter, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(val, x, y + height / 2);
+            ctx.restore();
+          });
+        });
+      }
+    }
+  }});
+  document.querySelectorAll('.tsv-lbl').forEach(l => { l.classList.add('active'); l.querySelector('.chk-box').classList.add('active'); });
+
+  mkChart('ch-isr', { type:'bar', data:{ labels:vDNs, datasets:[
+    bds('isr','ISR %',C.blue), goalDS('Target 125%',GOALS.isr,n),
+  ]}, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{position:'top'}},
+    scales:{ x:{ticks:{maxRotation:30,font:{size:10}}}, y:{ticks:{callback:v=>v+'%'}} } }
+  });
+
+  mkChart('ch-isr-line', { type:'line', data:{ labels:vDNs, datasets:[
+    { label:'Used Ratio ISR', data:get('ratioIsr'), borderColor:C.green, backgroundColor:C.green+'18', tension:0.4, pointRadius:4, pointBackgroundColor:ptC(C.green), order:1 },
+    { label:'ISR %', data:get('isr'), borderColor:C.blue, backgroundColor:C.blue+'18', tension:0.4, pointRadius:4, pointBackgroundColor:ptC(C.blue), yAxisID:'y2', order:1 },
+    goalDS('Target Ratio 85%',GOALS.used,n), goalDS('Target ISR 125%',GOALS.isr,n,'y2'),
+  ]}, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{position:'top'}},
+    scales:{ x:{ticks:{maxRotation:30,font:{size:10}}}, y:{ticks:{callback:v=>v+'%'},position:'left'}, y2:{ticks:{callback:v=>v+'%'},position:'right',grid:{display:false}} }
+  }});
+
+  mkChart('ch-leakage', { type:'bar', data:{ labels:vDNs, datasets:[
+    bds('fuga1','Leakage T1',C.red),
+    { label:'Leakage T2', data:get('fuga2'), backgroundColor:barBg(C.amber), borderRadius:3, order:1 },
+    { label:'Leakage T3', data:get('fuga3'), backgroundColor:barBg(C.purple), borderRadius:3, order:1 },
+  ]}, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{position:'top'}},
+    scales:{ x:{ticks:{maxRotation:30,font:{size:10}}}, y:{} } }
+  });
+
+  mkChart('ch-gap', { type:'bar', data:{ labels:vDNs, datasets:[
+    bds('gap1','GAP% T1',C.red),
+    { label:'GAP% T2', data:get('gap2'), backgroundColor:barBg(C.amber), borderRadius:3, order:1 },
+    { label:'GAP% T3', data:get('gap3'), backgroundColor:barBg(C.purple), borderRadius:3, order:1 },
+  ]}, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{position:'top'}},
+    scales:{ x:{ticks:{maxRotation:30,font:{size:10}}}, y:{ticks:{callback:v=>v+'%'}} } }
+  });
+
+  mkChart('ch-market', { type:'bar', data:{ labels:vDNs, datasets:[
+    bds('reprV','Retail Mkt%',C.blue), bds('reprF','Fleet Mkt%',C.amber), bds('reprU','Used Mkt%',C.green),
+  ]}, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{position:'top'}},
+    scales:{ x:{ticks:{maxRotation:30,font:{size:10}}}, y:{ticks:{callback:v=>v+'%'}} } }
+  });
+
+  mkChart('ch-repr-v', { type:'bar', data:{ labels:vDNs, datasets:[
+    bds('reprV','Contract Repr%',C.blue), { label:'CETIP Repr%', data:get('reprCetipV'), backgroundColor:barBg(C.green), borderRadius:3, order:1 },
+  ]}, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{position:'top'}},
+    scales:{ x:{ticks:{maxRotation:30,font:{size:10}}}, y:{ticks:{callback:v=>v+'%'}} } }
+  });
+
+  mkChart('ch-repr-u', { type:'bar', data:{ labels:vDNs, datasets:[
+    bds('reprU','Contract Repr%',C.green), { label:'CETIP Repr%', data:get('reprCetipU'), backgroundColor:barBg(C.blue), borderRadius:3, order:1 },
+  ]}, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{position:'top'}},
+    scales:{ x:{ticks:{maxRotation:30,font:{size:10}}}, y:{ticks:{callback:v=>v+'%'}} } }
+  });
+}
+
+// ═══════════════════════════════════════════════
+//  TABLES
+// ═══════════════════════════════════════════════
+function buildTables(vDNs) {
+  const allRows = [...vDNs, 'TOTAL'];
+
+  document.getElementById('tbl-contracts').innerHTML = allRows.map(dn => {
+    const d = DB[dn]; if (!d) return '';
+    const isTot = dn === 'TOTAL';
+    return `<tr class="${isTot?'total-row':''}">
+      <td>${dn}</td>
+      <td><span class="badge badge-blue">${d.varejo}</span></td><td>${d.cetipV}</td>
+      <td><span class="badge badge-amber">${d.fleet}</span></td><td>${d.cetipF}</td>
+      <td><span class="badge badge-green">${d.usado}</span></td><td>${d.cetipU}</td>
+      <td><strong>${d.total}</strong></td><td>${d.totalCetip}</td>
+      <td>${d.mktShare.toFixed(2)}%</td>
+    </tr>`;
+  }).join('');
+
+  document.getElementById('tbl-share').innerHTML = allRows.map(dn => {
+    const d = DB[dn]; if (!d) return '';
+    return `<tr class="${dn==='TOTAL'?'total-row':''}"><td>${dn}</td>
+      <td>${bdg(d.shareV,GOALS.retail)}</td><td>${bdg(d.shareF,GOALS.fleet)}</td>
+      <td>${bdg(d.shareU,GOALS.used)}</td><td>${d.mktShare.toFixed(2)}%</td>
+    </tr>`;
+  }).join('');
+
+  document.getElementById('tbl-tiers').innerHTML = allRows.map(dn => {
+    const d = DB[dn]; if (!d) return '';
+    return `<tr class="${dn==='TOTAL'?'total-row':''}"><td>${dn}</td>
+      <td>${d.semi1}</td><td>${d.cetipS1}</td><td>${bdg(d.shareS1,GOALS.tier)}</td>
+      <td>${d.semi2}</td><td>${d.cetipS2}</td><td>${bdg(d.shareS2,GOALS.tier)}</td>
+      <td>${d.semi3}</td><td>${d.cetipS3}</td><td>${bdg(d.shareS3,GOALS.tier)}</td>
+      <td>${d.usado}</td><td>${bdg(d.shareU,GOALS.used)}</td>
+    </tr>`;
+  }).join('');
+
+  document.getElementById('tbl-isr').innerHTML = allRows.map(dn => {
+    const d = DB[dn]; if (!d) return '';
+    const hit=d.isr>=GOALS.isr, near=d.isr>=90;
+    const perf=hit?['badge-green','✅ Achieved']:near?['badge-blue','🔶 Close']:['badge-amber','⚠️ Below'];
+    return `<tr class="${dn==='TOTAL'?'total-row':''}"><td>${dn}</td>
+      <td style="color:${hit?'#4caf85':'#c9933a'};font-weight:600">${d.isr.toFixed(2)}%</td>
+      <td>${d.ratioIsr.toFixed(2)}%</td><td>${d.isrOkm}</td><td>${d.isrUsado}</td><td>${d.total}</td>
+      <td><span class="badge ${perf[0]}">${perf[1]}</span></td>
+    </tr>`;
+  }).join('');
+
+  document.getElementById('tbl-leakage').innerHTML = allRows.map(dn => {
+    const d = DB[dn]; if (!d) return '';
+    const col = v => `style="color:${v<0?'#c0504d':v>0?'#c9933a':'var(--text2)'};font-weight:${v!==0?'600':'400'}"`;
+    return `<tr class="${dn==='TOTAL'?'total-row':''}"><td>${dn}</td>
+      <td ${col(d.fuga1)}>${d.fuga1}</td><td>${d.fuga1m.toFixed(2)}</td><td ${col(d.gap1)}>${d.gap1.toFixed(2)}%</td>
+      <td ${col(d.fuga2)}>${d.fuga2}</td><td>${d.fuga2m.toFixed(2)}</td><td ${col(d.gap2)}>${d.gap2.toFixed(2)}%</td>
+      <td ${col(d.fuga3)}>${d.fuga3}</td><td>${d.fuga3m.toFixed(2)}</td><td ${col(d.gap3)}>${d.gap3.toFixed(2)}%</td>
+    </tr>`;
+  }).join('');
+
+  document.getElementById('tbl-market').innerHTML = allRows.map(dn => {
+    const d = DB[dn]; if (!d) return '';
+    return `<tr class="${dn==='TOTAL'?'total-row':''}"><td>${dn}</td>
+      <td>${d.varejo}</td><td>${d.reprV.toFixed(2)}%</td><td>${d.reprCetipV.toFixed(2)}%</td><td>${bdg(d.shareV,GOALS.retail)}</td>
+      <td>${d.fleet}</td><td>${d.reprF.toFixed(2)}%</td><td>${d.reprCetipF.toFixed(2)}%</td><td>${bdg(d.shareF,GOALS.fleet)}</td>
+      <td>${d.usado}</td><td>${d.reprU.toFixed(2)}%</td><td>${d.reprCetipU.toFixed(2)}%</td><td>${bdg(d.shareU,GOALS.used)}</td>
+    </tr>`;
+  }).join('');
+}
+
+// ═══════════════════════════════════════════════
+//  TIER SHARE controls
+// ═══════════════════════════════════════════════
+function toggleTierShareSeries(idx, lbl) {
+  const chart = charts['ch-tier-share']; if (!chart) return;
+  const meta = chart.getDatasetMeta(idx);
+  meta.hidden = !meta.hidden; chart.update();
+  lbl.classList.toggle('active', !meta.hidden);
+  lbl.querySelector('.chk-box').classList.toggle('active', !meta.hidden);
+}
+function setTierShareSort(mode, btn) {
+  tierShareSort = mode;
+  document.querySelectorAll('[id^="tss-sort-"]').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  rebuildTierShare();
+}
+function toggleTierShareTotal(lbl) {
+  showTierShareTotal = !showTierShareTotal;
+  const box = document.getElementById('tss-total-box');
+  box.classList.toggle('active', showTierShareTotal);
+  box.style.background = showTierShareTotal ? 'rgba(139,126,200,0.15)' : 'transparent';
+  box.textContent = showTierShareTotal ? '✓' : '';
+  lbl.classList.toggle('active', showTierShareTotal);
+  rebuildTierShare();
+}
+function rebuildTierShare() {
+  const hidden = [0,1,2,3].map(i => !!charts['ch-tier-share']?.getDatasetMeta(i)?.hidden);
+  const vDNs = vis(); buildCharts(vDNs, vDNs.length);
+  requestAnimationFrame(() => {
+    hidden.forEach((h,i) => { const m=charts['ch-tier-share']?.getDatasetMeta(i); if(m) m.hidden=h; });
+    charts['ch-tier-share']?.update();
+  });
+}
+
+// ── TIER VOL controls
+function toggleTierVolSeries(idx, lbl) {
+  const chart = charts['ch-tier-vol']; if (!chart) return;
+  const meta = chart.getDatasetMeta(idx);
+  meta.hidden = !meta.hidden; chart.update();
+  lbl.classList.toggle('active', !meta.hidden);
+  lbl.querySelector('.chk-box').classList.toggle('active', !meta.hidden);
+}
+function setTierVolSort(mode, btn) {
+  tierVolSort = mode;
+  document.querySelectorAll('[id^="tsv-sort-"]').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  rebuildTierVol();
+}
+function toggleTierVolTotal(lbl) {
+  showTierVolTotal = !showTierVolTotal;
+  const box = document.getElementById('tsv-total-box');
+  box.classList.toggle('active', showTierVolTotal);
+  box.style.background = showTierVolTotal ? 'rgba(139,126,200,0.15)' : 'transparent';
+  box.textContent = showTierVolTotal ? '✓' : '';
+  lbl.classList.toggle('active', showTierVolTotal);
+  rebuildTierVol();
+}
+function rebuildTierVol() {
+  const hidden = [0,1,2].map(i => !!charts['ch-tier-vol']?.getDatasetMeta(i)?.hidden);
+  const vDNs = vis(); buildCharts(vDNs, vDNs.length);
+  requestAnimationFrame(() => {
+    hidden.forEach((h,i) => { const m=charts['ch-tier-vol']?.getDatasetMeta(i); if(m) m.hidden=h; });
+    charts['ch-tier-vol']?.update();
+  });
+}
+
+// ═══════════════════════════════════════════════
+//  SHARE CHART SERIES FILTER
+// ═══════════════════════════════════════════════
+function toggleShareSeries(idx, labelEl) {
+  const chart = charts['ch-share'];
+  if (!chart) return;
+
+  const meta = chart.getDatasetMeta(idx);
+  const isHidden = meta.hidden;
+
+  // Toggle dataset visibility
+  meta.hidden = !isHidden;
+
+  // Trigger full update so legend filter callback re-runs
+  chart.update();
+
+  // Toggle visual state on checkbox
+  const box = labelEl.querySelector('.chk-box');
+  const isNowActive = isHidden;
+  labelEl.classList.toggle('active', isNowActive);
+  box.classList.toggle('active', isNowActive);
+}
+
+function setShareSort(mode, btn) {
+  shareSort = mode;
+  document.querySelectorAll('[id^="sort-default"],[id^="sort-alpha"],[id^="sort-desc"],[id^="sort-asc"]').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  rebuild();
+}
+
+function toggleShareTotal(labelEl) {
+  showShareTotal = !showShareTotal;
+  const box = document.getElementById('total-chk-box');
+  if (showShareTotal) {
+    box.classList.add('active');
+    box.style.background = 'rgba(139,126,200,0.15)';
+    box.textContent = '✓';
+    labelEl.classList.add('active');
+  } else {
+    box.classList.remove('active');
+    box.style.background = 'transparent';
+    box.textContent = '';
+    labelEl.classList.remove('active');
+  }
+  rebuild();
+}
+
+// Rebuild just the share chart preserving hidden state of each series
+function rebuild() {
+  // Save current hidden state before rebuild
+  const hidden = [0,1,2,3,4,5].map(i => {
+    const m = charts['ch-share']?.getDatasetMeta(i);
+    return m ? !!m.hidden : false;
+  });
+
+  const vDNs = vis();
+  buildCharts(vDNs, vDNs.length);
+
+  // Restore hidden state after rebuild
+  requestAnimationFrame(() => {
+    const chart = charts['ch-share'];
+    if (!chart) return;
+    hidden.forEach((h, i) => {
+      const m = chart.getDatasetMeta(i);
+      if (m) m.hidden = h;
+    });
+    chart.update();
+  });
+}
+
+// ── VOL CHART controls
+function toggleVolSeries(idx, lbl) {
+  const chart = charts['ch-vol']; if (!chart) return;
+  const meta = chart.getDatasetMeta(idx);
+  meta.hidden = !meta.hidden; chart.update();
+  lbl.classList.toggle('active', !meta.hidden);
+  lbl.querySelector('.chk-box').classList.toggle('active', !meta.hidden);
+}
+function setVolSort(mode, btn) {
+  volSort = mode;
+  document.querySelectorAll('[id^="vol-sort-"]').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  rebuildVol();
+}
+function toggleVolTotal(lbl) {
+  showVolTotal = !showVolTotal;
+  const box = document.getElementById('vol-total-box');
+  box.classList.toggle('active', showVolTotal);
+  box.style.background = showVolTotal ? 'rgba(139,126,200,0.15)' : 'transparent';
+  box.textContent = showVolTotal ? '✓' : '';
+  lbl.classList.toggle('active', showVolTotal);
+  rebuildVol();
+}
+function rebuildVol() {
+  const hidden = [0,1,2].map(i => !!charts['ch-vol']?.getDatasetMeta(i)?.hidden);
+  const vDNs = vis(); buildCharts(vDNs, vDNs.length);
+  requestAnimationFrame(() => {
+    hidden.forEach((h,i) => { const m=charts['ch-vol']?.getDatasetMeta(i); if(m) m.hidden=h; });
+    charts['ch-vol']?.update();
+  });
+}
+
+// ── PCT CHART controls
+function togglePctSeries(idx, lbl) {
+  const chart = charts['ch-vol-pct']; if (!chart) return;
+  const meta = chart.getDatasetMeta(idx);
+  meta.hidden = !meta.hidden; chart.update();
+  lbl.classList.toggle('active', !meta.hidden);
+  lbl.querySelector('.chk-box').classList.toggle('active', !meta.hidden);
+}
+function setPctSort(mode, btn) {
+  pctSort = mode;
+  document.querySelectorAll('[id^="pct-sort-"]').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  rebuildPct();
+}
+function togglePctTotal(lbl) {
+  showPctTotal = !showPctTotal;
+  const box = document.getElementById('pct-total-box');
+  box.classList.toggle('active', showPctTotal);
+  box.style.background = showPctTotal ? 'rgba(139,126,200,0.15)' : 'transparent';
+  box.textContent = showPctTotal ? '✓' : '';
+  lbl.classList.toggle('active', showPctTotal);
+  rebuildPct();
+}
+function rebuildPct() {
+  const hidden = [0,1,2].map(i => !!charts['ch-vol-pct']?.getDatasetMeta(i)?.hidden);
+  const vDNs = vis(); buildCharts(vDNs, vDNs.length);
+  requestAnimationFrame(() => {
+    hidden.forEach((h,i) => { const m=charts['ch-vol-pct']?.getDatasetMeta(i); if(m) m.hidden=h; });
+    charts['ch-vol-pct']?.update();
+  });
+}
+
+
+
+function resetShareSeries() {
+  const chart = charts['ch-share'];
+  if (!chart) return;
+  chart.data.datasets.forEach((_, i) => { chart.getDatasetMeta(i).hidden = false; });
+  chart.update();
+  // Reset all checkboxes to active
+  document.querySelectorAll('.chk-label').forEach(lbl => {
+    lbl.classList.add('active');
+    lbl.querySelector('.chk-box').classList.add('active');
+  });
+}
+
+function resetShareFilterUI() {
+  // Called on chart rebuild — ensure all checkboxes show as active
+  document.querySelectorAll('.chk-label').forEach(lbl => {
+    lbl.classList.add('active');
+    lbl.querySelector('.chk-box').classList.add('active');
+  });
+}
+
+// ═══════════════════════════════════════════════
+//  TABS
+// ═══════════════════════════════════════════════
+function showPage(id, e) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.getElementById('page-'+id).classList.add('active');
+  if (e && e.target) e.target.classList.add('active');
+}
+
+// ═══════════════════════════════════════════════
+//  INIT — load embedded data on start
+// ═══════════════════════════════════════════════
+const INITIAL_DATA = `DN\tQTD CONTRATO VAREJO\tCETIP VAREJO\tSHARE VAREJO YTD\tREPRESENTATIVIDADE CONTRATOS VAREJO\tREPRESENTATIVIDADE CETIP VAREJO\tQTD CONTRATO FLEET\tCETIP FLEET\tSHARE YTD FLEET\tREPRESENTATIVIDADE CONTRATOS FLEET\tREPRESENTATIVIDADE CETIP FLEET\tQTD CONTRATO SEMI 1\tCETIP SEMI 1\tSHARE SEMI 1 YTD\tREPRESENTATIVIDADE CONTRATOS SEMI 1\tREPRESENTATIVIDADE CETIP SEMI 1\tREPRESENTATIVIDADE CONTRATOS SEMI 1 / TOTAL\tREPRESENTATIVIDADE CETIP SEMI 1 / TOTAL\tQTD CONTRATO SEMI 2\tCETIP SEMI 2\tSHARE YTD SEMI 2\tREPRESENTATIVIDADE CONTRATOS SEMI 2\tREPRESENTATIVIDADE CETIP SEMI 2\tREPRESENTATIVIDADE CONTRATOS SEMI 2 / TOTAL\tREPRESENTATIVIDADE CETIP SEMI 2 / TOTAL\tQTD CONTRATO SEMI 3\tCETIP SEMI 3\tSHARE YTD SEMI 3\tREPRESENTATIVIDADE CONTRATOS SEMI 3\tREPRESENTATIVIDADE CETIP SEMI 3\tREPRESENTATIVIDADE CONTRATOS SEMI 3 / TOTAL\tREPRESENTATIVIDADE CETIP SEMI 3 / TOTAL\tQUANTIDADE CONTRATOS USADOS TOTAL\tQUANTIDADE CETIP USADOS TOTAL\tSHARE YTD USADOS TOTAL\tREPRESENTATIVIDADE CONTRATOS USADOS TOTAL\tREPRESENTATIVIDADE CETIP USADOS TOTAL\tFUGAS SEMI 1\tFUGAS SEMI 1 MÉDIA MÊS\tGAP % FUGAS SEMI 1\tFUGAS SEMI 2\tFUGAS SEMI 2 MÉDIA MÊS\tGAP % FUGAS SEMI 2\tFUGAS SEMI 3\tFUGAS SEMI 3 MÉDIA MÊS\tGAP % FUGAS SEMI 3\tRATIO USADO POR DN\tRATIO USADO SEMI 1 POR DN\tRATIO USADO SEMI 2 POR DN\tRATIO USADO SEMI 3 POR DN\tTOTAL DE CONTRATOS\tTOTAL DE CETIP\tMKT SHARE TOTAL\tISR\tTOTAL DE CONTRATOS USADOS raio x\tTOTAL CONTRATOS 0KM raio x\tRATIO USADOS PERÍODO ISR
+PAMPEIRO\t86\t88\t97,73%\t20,48%\t20,18%\t25\t37\t67,57%\t20,49%\t21,64%\t15\t14\t107,14%\t10,79%\t8,64%\t4,72%\t3,97%\t3\t5\t60,00%\t3,95%\t5,75%\t0,94%\t1,42%\t7\t8\t87,50%\t6,80%\t7,69%\t2,20%\t2,27%\t25\t27\t92,59%\t7,86%\t7,65%\t-1\t-0,25\t-7,14%\t2\t0,5\t40,00%\t1\t0,25\t12,50%\t18,38%\t11,03%\t2,21%\t5,15%\t136\t152\t89,47%\t56,45%\t25\t106\t19,08%
+TTERRASUL\t63\t67\t94,03%\t15,00%\t15,37%\t8\t12\t66,67%\t6,56%\t7,02%\t49\t65\t75,38%\t35,25%\t40,12%\t15,41%\t18,41%\t38\t31\t122,58%\t50,00%\t35,63%\t11,95%\t8,78%\t58\t54\t107,41%\t56,31%\t51,92%\t18,24%\t15,30%\t145\t150\t96,67%\t45,60%\t42,49%\t16\t4,00\t24,62%\t-7\t-1,75\t-22,58%\t-4\t-1\t-7,41%\t67,13%\t22,69%\t17,59%\t26,85%\t216\t229\t94,32%\t16083,00%\t150\t73\t67,26%
+SPENGLER\t81\t84\t96,43%\t19,29%\t19,27%\t28\t39\t71,79%\t22,95%\t22,81%\t11\t12\t91,67%\t7,91%\t7,41%\t3,46%\t3,40%\t6\t9\t66,67%\t7,89%\t10,34%\t1,89%\t2,55%\t6\t7\t85,71%\t5,83%\t6,73%\t1,89%\t1,98%\t23\t28\t82,14%\t7,23%\t7,93%\t1\t0,25\t8,33%\t3\t0,75\t33,33%\t1\t0,25\t14,29%\t17,42%\t8,33%\t4,55%\t4,55%\t132\t151\t87,42%\t5643,00%\t22\t100\t18,03%
+JAPEL\t8\t8\t100,00%\t1,90%\t1,83%\t7\t8\t87,50%\t5,74%\t4,68%\t3\t3\t100,00%\t2,16%\t1,85%\t0,94%\t0,85%\t2\t3\t66,67%\t2,63%\t3,45%\t0,63%\t0,85%\t3\t3\t100,00%\t2,91%\t2,88%\t0,94%\t0,85%\t8\t9\t88,89%\t2,52%\t2,55%\t0\t0,00\t0,00%\t1\t0,25\t33,33%\t0\t0\t0,00%\t34,78%\t13,04%\t8,70%\t13,04%\t23\t25\t92,00%\t62,71%\t9\t15\t37,50%
+AUDI TOPCAR\t0\t0\t#DIV/0!\t0,00%\t0,00%\t0\t0\t#DIV/0!\t0,00%\t0,00%\t27\t16\t168,75%\t19,42%\t9,88%\t8,49%\t4,53%\t0\t8\t0,00%\t0,00%\t9,20%\t0,00%\t2,27%\t0\t4\t0,00%\t0,00%\t3,85%\t0,00%\t1,13%\t27\t28\t96,43%\t8,49%\t7,93%\t-11\t-2,75\t-68,75%\t8\t2\t100,00%\t4\t1\t100,00%\t100,00%\t100,00%\t0,00%\t0,00%\t27\t28\t96,43%\t37,56%\t27\t16\t62,79%
+COMAUTO 260\t81\t85\t95,29%\t19,29%\t19,50%\t27\t33\t81,82%\t22,13%\t19,30%\t21\t32\t65,63%\t15,11%\t19,75%\t6,60%\t9,07%\t15\t18\t83,33%\t19,74%\t20,69%\t4,72%\t5,10%\t11\t13\t84,62%\t10,68%\t12,50%\t3,46%\t3,68%\t47\t63\t74,60%\t14,78%\t17,85%\t11\t7,33\t34,38%\t3\t0,75\t16,67%\t2\t0,5\t15,38%\t30,32%\t13,55%\t9,68%\t7,10%\t155\t181\t85,64%\t128,30%\t50\t109\t31,45%
+MOTOMECANICA 83\t66\t69\t95,65%\t15,71%\t15,83%\t14\t27\t51,85%\t11,48%\t15,79%\t12\t18\t66,67%\t8,63%\t11,11%\t3,77%\t5,10%\t10\t10\t100,00%\t13,16%\t11,49%\t3,14%\t2,83%\t15\t13\t115,38%\t14,56%\t12,50%\t4,72%\t3,68%\t37\t41\t90,24%\t11,64%\t11,61%\t6\t1,50\t33,33%\t0\t0\t0,00%\t-2\t-0,5\t-15,38%\t31,62%\t10,26%\t8,55%\t12,82%\t117\t137\t85,40%\t101,02%\t37\t81\t31,36%
+SANTA LUZIA1023\t35\t35\t100,00%\t8,33%\t8,03%\t13\t15\t86,67%\t10,66%\t8,77%\t1\t2\t50,00%\t0,72%\t1,23%\t0,31%\t0,57%\t2\t3\t66,67%\t2,63%\t3,45%\t0,63%\t0,85%\t3\t2\t150,00%\t2,91%\t1,92%\t0,94%\t0,57%\t6\t7\t85,71%\t1,89%\t1,98%\t1\t0,25\t50,00%\t1\t0,25\t33,33%\t-1\t-0,25\t-50,00%\t11,11%\t1,85%\t3,70%\t5,56%\t54\t57\t94,74%\t156,06%\t6\t46\t11,54%
+TOTAL\t420\t436\t96,33%\t100,00%\t100,00%\t122\t171\t71,35%\t100,00%\t100,00%\t139\t162\t85,80%\t100,00%\t100,00%\t43,71%\t45,89%\t76\t87\t87,36%\t100,00%\t100,00%\t23,90%\t24,65%\t103\t104\t99,04%\t100,00%\t100,00%\t32,39%\t29,46%\t318\t353\t90,08%\t100,00%\t100,00%\t23\t5,75\t14,20%\t11\t2,75\t12,64%\t1\t0,25\t0,96%\t36,98%\t16,16%\t8,84%\t11,98%\t860\t960\t89,58%\t107,45%\t326\t546\t37,39%`;
+
+processData(INITIAL_DATA);
+</script>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    try{
+        if(typeof renderRepresentatividade === 'function'){
+            renderRepresentatividade();
+        }
+
+        if(typeof updateRepresentatividade === 'function'){
+            updateRepresentatividade();
+        }
+    }catch(e){
+        console.log('Representatividade safeguard:', e);
+    }
+});
+</script>
+
+
+
+
+</body>
+</html>
+
+<style>
+.filters,
+.filter-container,
+.controls,
+.toolbar,
+select{
+  max-width:220px !important;
+}
+
+.filters,
+.filter-container,
+.controls,
+.toolbar{
+  margin-left:auto !important;
+  margin-right:auto !important;
+  display:flex !important;
+  justify-content:center !important;
+  gap:10px !important;
+}
+
+.chart-filters{
+  width:100%;
+  display:flex;
+  justify-content:center;
+  margin-bottom:14px;
+}
+
+/* 5. Charts exactly as requested */
+.chart-grid,
+.charts-grid{
+  display:grid !important;
+  grid-template-columns:1fr 1fr !important;
+  gap:22px !important;
+  align-items:start !important;
+}
+
+.chart-grid > :nth-child(3),
+.charts-grid > :nth-child(3){
+  grid-column:1 / span 2 !important;
+  max-width:1100px;
+  width:100%;
+  margin:0 auto;
+}
+
+.chart-card{
+  width:100% !important;
+}
+
+/* 6. Regional priority above charts */
+.priority-card{
+  margin-bottom:30px !important;
+}
+
+@media(max-width:1100px){
+  .chart-grid,
+  .charts-grid{
+    grid-template-columns:1fr !important;
+  }
+
+  .chart-grid > :nth-child(3),
+  .charts-grid > :nth-child(3){
+    grid-column:auto !important;
+    max-width:100%;
+  }
+}
+</style>
